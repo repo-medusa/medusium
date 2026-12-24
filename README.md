@@ -54,8 +54,7 @@ makepkg -s
 Как в repo-medusa/cutefish, используются отдельные этапы сборки, подписи и
 GitHub Pages. Настройте Settings → Pages → Source: GitHub Actions.
 В environment `signing` задайте защищённый секрет `MEDUSA_SIGNING_KEY`
-с приватным ключом Medusa. В репозитории хранится только публичный ключ,
-совпадающий с ключом Cutefish. Секрет не передаётся сборщику. Не передавайте
+с отдельным приватным ключом Medusium Package Signing. В репозитории хранится только соответствующий публичный ключ; ключ Cutefish не используется. Секрет не передаётся сборщику. Не передавайте
 приватный ключ в Git.
 
 Ручной запуск workflow на `main` с параметром `publish=true` добавляет
@@ -75,12 +74,12 @@ curl -fsSLO https://repo-medusa.github.io/medusium/medusium-key.asc
 gpg --show-keys --with-fingerprint medusium-key.asc
 ```
 
-Ожидаемый отпечаток: `DD1EA343BAFB854EF34E0C581E2775ADCC91BDEF`.
+Ожидаемый отпечаток: `B6E785567D738748313CB2E81B6342F65E523832`.
 Если он не совпал, не продолжайте. После независимой проверки:
 
 ```bash
 sudo pacman-key --add medusium-key.asc
-sudo pacman-key --lsign-key DD1EA343BAFB854EF34E0C581E2775ADCC91BDEF
+sudo pacman-key --lsign-key B6E785567D738748313CB2E81B6342F65E523832
 ```
 
 В `/etc/pacman.conf` добавьте:

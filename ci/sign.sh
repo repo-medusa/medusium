@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-fingerprint=DD1EA343BAFB854EF34E0C581E2775ADCC91BDEF
+fingerprint=B6E785567D738748313CB2E81B6342F65E523832
 : "${SIGNING_KEY:?Configure MEDUSA_SIGNING_KEY in github environment signing}"
 export GNUPGHOME
 GNUPGHOME=$(mktemp -d)
