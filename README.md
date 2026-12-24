@@ -1,3 +1,114 @@
 # Medusium
 
-Репозиторий системных пакетов Medusium для Arch Linux x86_64.
+Независимый репозиторий системных пакетов для **Arch Linux / CachyOS x86_64**.
+Первая поставка: `bundle-portal`, компонент хоста для запуска приложений Bundle.
+Не зависит от Cutefish или Lawn.
+
+| Пакет | Исходники | Версия |
+|---|---|---|
+| `bundle-portal` | [fakelog/Bundle](https://github.com/fakelog/Bundle/tree/49ccf117650d663a9f4588d1abf7e8b7f2d53f12) | `0.4.0rc2-1` (экспериментальная сборка 0.4.0-rc2) |
+
+Пакет устанавливает `usr/bin/bundle-portal`, D-Bus activation-файл
+`io.github.fakelog.Bundle.Portal.service` и лицензию. Доверенный runtime
+встроен в бинарник, отдельные `bundle`, `bundle-runtime` и Qt-менеджер
+не поставляются. Служба активируется автоматически в пользовательском D-Bus,
+root-сервис не нужен. Для EROFS устанавливаются зависимости хоста; для
+других форматов нужны соответствующие FUSE-драйверы. KDE AccessDialog
+используется, если установлен backend, иначе используется GTK.
+
+## Сборка
+
+[Actions → Build and publish Medusium](https://github.com/repo-medusa/medusium/actions/workflows/build-packages.yml)
+собирает пакет при пуше в main и при pull request. На ручном запуске также
+можно собрать без публикации. Артефакт `packages-x86_64` содержит
+`.pkg.tar.zst`, SHA-256, сведения о закреплённом исходнике Bundle и окружении.
+В CI проверяются файлы из реального архива, `--version` и отказ opener
+при открытии FIFO. Это не проверка графических диалогов или запуска
+приложения в реальной сессии.
+
+Локальная сборка в одноразовом контейнере:
+
+```bash
+mkdir -p incoming
+docker run --rm \
+  -v "$PWD/packaging:/src/packaging:ro" \
+  -v "$PWD/ci:/src/ci:ro" \
+  -v "$PWD/incoming:/out" \
+  archlinux:base bash /src/ci/build-packages.sh
+(cd incoming && sha256sum -c SHA256SUMS)
+```
+
+Или на Arch Linux установите сборочные зависимости через makepkg:
+
+```bash
+cd packaging/bundle-portal
+makepkg -s
+```
+
+Сборка от непривилегированного пользователя. Upstream, Cargo.lock
+и Rust 1.100.1 закреплены; системные пакеты Arch берутся из актуального
+официального репозитория. Побайтовая воспроизводимость не заявляется.
+
+## Публикация подписанного репозитория (для сопровождающего)
+
+Как в repo-medusa/cutefish, используются отдельные этапы сборки, подписи и
+GitHub Pages. Настройте Settings → Pages → Source: GitHub Actions.
+В environment `signing` задайте защищённый секрет `MEDUSA_SIGNING_KEY`
+с приватным ключом Medusa. В репозитории хранится только публичный ключ,
+совпадающий с ключом Cutefish. Секрет не передаётся сборщику. Не передавайте
+приватный ключ в Git.
+
+Ручной запуск workflow на `main` с параметром `publish=true` добавляет
+подписанный пакет в базу `medusium.db` и публикует её на Pages. Подписи
+пакета и обеих баз сверяются с опубликованным публичным ключом.
+Если ключ или Pages ещё не настроены, подписанный репозиторий не доступен;
+сборка артефакта устроена отдельно и не требует секретов.
+
+## Подключение к Arch Linux (после успешной публикации)
+
+Сначала скачайте открытый ключ по адресу
+`https://repo-medusa.github.io/medusium/medusium-key.asc` и сверьте полный
+отпечаток с доверенным каналом Medusa:
+
+```bash
+curl -fsSLO https://repo-medusa.github.io/medusium/medusium-key.asc
+gpg --show-keys --with-fingerprint medusium-key.asc
+```
+
+Ожидаемый отпечаток: `DD1EA343BAFB854EF34E0C581E2775ADCC91BDEF`.
+Если он не совпал, не продолжайте. После независимой проверки:
+
+```bash
+sudo pacman-key --add medusium-key.asc
+sudo pacman-key --lsign-key DD1EA343BAFB854EF34E0C581E2775ADCC91BDEF
+```
+
+В `/etc/pacman.conf` добавьте:
+
+```ini
+[medusium]
+SigLevel = Required
+Server = https://repo-medusa.github.io/medusium/x86_64
+```
+
+После появления подписанной базы:
+
+```bash
+sudo pacman -Syu bundle-portal
+bundle-portal --version
+```
+
+Открывать уже проверенный доверенный `.bundle` в пользовательском сеансе
+можно через `bundle-portal open FILE.bundle`. Портал проверяет файл
+и запускает своим runtime, не исполняя встроенный ELF. Ассоциация MIME
+`application/vnd.bundle.package` с `bundle-portal open %f` настраивается
+окружением ОС отдельно. Этот пакет не добавляет обработчики MIME, ярлыки
+приложений и политики разрешений. За точными условиями согласия и требованиями
+хоста см. [Bundle Portal](https://github.com/fakelog/Bundle/blob/49ccf117650d663a9f4588d1abf7e8b7f2d53f12/docs/bundle-portal.md).
+Не запускайте неизвестные автономные ELF напрямую.
+
+**Статус:** это кандидат 0.4.0-rc2, не стабильный 0.4.0. Работу настоящих
+KDE/GTK диалогов и запуск на CachyOS/Cutefish необходимо отдельно проверить
+в одноразовой VM; headless-сборка не подтверждает этот сценарий.
+
+Лицензия исходного пакета — MIT, поставляется оригинальный LICENSE.
