@@ -10,8 +10,8 @@
   },
   "lawn": {
     "lawn-compositor": {
-      "version": "0.1.0.rae7a831b12ff-1",
-      "source": "ae7a831b12ff20dfa90d4be37c71448a308b6425",
+      "version": "0.1.0.rea549f9b44c1-1",
+      "source": "ea549f9b44c1774728876da82c3249c24222059e",
       "toolkit": "6e6d8d84eb244cd2f2b67abc627f556a378a10b1",
       "workflow": ".github/workflows/build-lawn-preview.yml",
       "job": "arch-preview",
