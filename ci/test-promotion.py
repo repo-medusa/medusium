@@ -125,7 +125,36 @@ def rejects(callback, reason):
     raise AssertionError(f"Accepted invalid case: {reason}")
 
 
+def test_automatic_selection():
+    head = "b"*40
+    run = {"id": 42, "head_repository": {"full_name": p.REPO}, "head_branch": "main",
+           "head_sha": head, "event": "push", "status": "completed",
+           "conclusion": "success", "path": p.LAWN["lawn-dock"]["workflow"]}
+    def fake_api(*args):
+        if args[-1].endswith("/git/ref/heads/main"):
+            return json.dumps({"object": {"sha": head}})
+        return json.dumps(run)
+    with patch.object(p, "command", side_effect=fake_api):
+        assert p.automatic_selection("42", head, head) == {"lawn-dock": "42", "lawn-panel": "42"}
+        assert not p.automatic_selection("42", head, "c"*40), "stale publisher revision"
+        for field, value in (("event","pull_request"),("head_branch","feature"),
+                             ("head_repository",{"full_name":"other/repo"}),
+                             ("conclusion","failure"),("path","other.yml")):
+            previous=run[field]
+            run[field]=value
+            rejects(lambda: p.automatic_selection("42", head, head), f"untrusted {field}")
+            run[field]=previous
+    def stale_api(*args):
+        if args[-1].endswith("/git/ref/heads/main"):
+            return json.dumps({"object": {"sha": "c"*40}})
+        return json.dumps(run)
+    with patch.object(p, "command", side_effect=stale_api):
+        assert not p.automatic_selection("42", head, head), "stale main"
+    print("Automatic event test: current main admitted; stale, PR, fork, failed, unknown workflow rejected.")
+
+
 def main():
+    test_automatic_selection()
     published = len(sys.argv)==3 and sys.argv[1]=="--published-fixture"
     require_args = published or len(sys.argv)==1
     if not require_args:
@@ -218,7 +247,22 @@ def main():
             old_pkg.write_bytes(before)
             # A second promotion must admit only a different package.
             assert set(p.entries(repo/"medusium.db"))=={"bundle-portal","lawn-dock"}
-            print("Promotion fixture: real repo-add, signing and retained feed passed.")
+            # An automatic rerun of the same proven version must not request
+            # new artifact bytes or signing; it verifies the live feed then skips.
+            duplicate = type("Args", (), {"input": str(root/"automatic-duplicate"),
+                "base_db_sha256":"", "automatic_run_id":"42", "automatic_head":"a"*40,
+                "dock_run_id":"", "panel_run_id":"", "compositor_run_id":""})()
+            def fixture_fetch(relative, dest):
+                dest.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copyfile(site/relative,dest)
+            with patch.object(p,"automatic_selection",return_value={"lawn-dock":"42"}), \
+                 patch.object(p,"fetch",side_effect=fixture_fetch), \
+                 patch.object(p,"emit_admission") as output, \
+                 patch.object(p,"download_artifact",side_effect=AssertionError("unexpected redownload")):
+                p.prepare(duplicate)
+                output.assert_called_once_with(False)
+            assert not (Path(duplicate.input)/"selection.json").exists()
+            print("Promotion fixture: real repo-add, signing, retained feed and automatic duplicate no-op passed.")
         else:
             print("Promotion fixture: live base signatures, admission, immutable ZIP and retained staging passed.")
 

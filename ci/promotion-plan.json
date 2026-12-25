@@ -15,7 +15,7 @@
       "toolkit": "6e6d8d84eb244cd2f2b67abc627f556a378a10b1",
       "workflow": ".github/workflows/build-lawn-preview.yml",
       "job": "arch-preview",
-      "build_head": "b81fa30ac45268ae3ef4f42914fe47317c400210",
+      "build_head": "c31df1328cd38b4f39656094bd4f8dff8bd310f2",
       "artifact": "lawn-compositor-preview-x86_64"
     },
     "lawn-dock": {

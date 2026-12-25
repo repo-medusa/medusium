@@ -264,14 +264,14 @@ def verify_base(base, digest, obtain=None):
         verifier.close()
 
 
-def run_info(name, run_id):
+def run_info(name, run_id, current_head=None):
     require(re.fullmatch(r"[1-9][0-9]{0,19}", run_id), "Invalid Actions run ID")
     meta = LAWN[name]
     run = json.loads(command("gh", "api", f"repos/{REPO}/actions/runs/{run_id}"))
     require(run["id"] == int(run_id) and run["head_repository"]["full_name"] == REPO
-            and run["head_branch"] == "main" and run["head_sha"] == meta["build_head"]
+            and run["head_branch"] == "main" and run["head_sha"] == (current_head or meta["build_head"])
             and run["path"] == meta["workflow"] and run["event"] in ("push", "workflow_dispatch")
-            and run["status"] == "completed" and run["conclusion"] in ("success", "failure"),
+            and run["status"] == "completed" and run["conclusion"] in (("success",) if current_head else ("success", "failure")),
             f"Run {run_id} is not an approved completed build")
     jobs = json.loads(command("gh", "api", f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100"))["jobs"]
     matches = [j for j in jobs if j["name"] == meta["job"]]
@@ -288,7 +288,7 @@ def run_info(name, run_id):
     digest = artifacts[0].get("digest", "")
     require(re.fullmatch(r"sha256:[0-9a-f]{64}", digest), "Missing immutable GitHub artifact digest")
     return {"run_id": int(run_id), "job_id": matches[0]["id"],
-            "artifact_id": artifacts[0]["id"], "build_head": meta["build_head"],
+            "artifact_id": artifacts[0]["id"], "build_head": run["head_sha"],
             "artifact": meta["artifact"], "artifact_digest": digest}
 
 
@@ -312,7 +312,7 @@ def download_artifact(info, name, folder):
                     shutil.copyfileobj(source, out)
 
 
-def validate_artifact(folder, name, info):
+def validate_artifact(folder, name, info, current_head=None):
     meta = LAWN[name]
     evidence = archive_names(meta)
     actual = list(folder.iterdir())
@@ -333,7 +333,7 @@ def validate_artifact(folder, name, info):
         exact_text(folder / "lawn-compositor-source.txt", meta["source"] + "\n")
         exact_text(folder / "lawn-toolkit-source.txt", meta["toolkit"] + "\n")
         require((folder / "rust-version.txt").read_text().startswith("rustc 1.101.0 "), "Unexpected Rust")
-    require(info["build_head"] == meta["build_head"] and info["artifact"] == meta["artifact"],
+    require(info["build_head"] == (current_head or meta["build_head"]) and info["artifact"] == meta["artifact"],
             "Wrong build identity")
     return {**info, "source": meta["source"], "toolkit": meta["toolkit"],
             **({"framework": meta["framework"]} if "framework" in meta else {}),
@@ -341,10 +341,54 @@ def validate_artifact(folder, name, info):
             "evidence": {f: sha(folder / f) for f in sorted(evidence)}}
 
 
+def github_main():
+    return json.loads(command("gh", "api", f"repos/{REPO}/git/ref/heads/main"))["object"]["sha"]
+
+
+def automatic_selection(run_id, event_head, publisher_head):
+    """workflow_run is privileged; independently verify the actual triggering
+    run, not file names supplied by untrusted PRs or external repositories.
+    Stale successful main builds deliberately cannot publish automatically.
+    """
+    require(re.fullmatch(r"[1-9][0-9]{0,19}", run_id), "Invalid triggering run")
+    require(re.fullmatch(r"[0-9a-f]{40}", event_head), "Invalid triggering SHA")
+    run = json.loads(command("gh", "api", f"repos/{REPO}/actions/runs/{run_id}"))
+    require(run["id"] == int(run_id) and run["head_repository"]["full_name"] == REPO
+            and run["head_branch"] == "main" and run["head_sha"] == event_head
+            and run["event"] in ("push", "workflow_dispatch")
+            and run["status"] == "completed" and run["conclusion"] == "success",
+            "Untrusted automatic promotion event")
+    requested = {name: run_id for name, meta in LAWN.items() if meta["workflow"] == run["path"]}
+    require(requested, "Triggering workflow is not an approved package builder")
+    if event_head != publisher_head or event_head != github_main():
+        print("Skip automatic promotion of stale main build:", event_head)
+        return {}
+    return requested
+
+
+def emit_admission(promote, digest="", auto_head=""):
+    output = os.environ.get("GITHUB_OUTPUT")
+    if output:
+        with open(output, "a") as f:
+            print(f"promote={'true' if promote else 'false'}", file=f)
+            print(f"base_db_sha256={digest}", file=f)
+            print(f"automatic_head={auto_head}", file=f)
+
+
 def prepare(args):
-    require(HEX.fullmatch(args.base_db_sha256), "Expected exact current signed database SHA256")
     requested = {name: getattr(args, name.removeprefix("lawn-") + "_run_id") for name in LAWN}
     requested = {n: v for n, v in requested.items() if v}
+    auto_head = ""
+    if args.automatic_run_id:
+        require(not requested and not args.base_db_sha256, "Cannot combine manual and automatic inputs")
+        auto_head = args.automatic_head
+        requested = automatic_selection(args.automatic_run_id, auto_head, os.environ["GITHUB_SHA"])
+        if not requested:
+            emit_admission(False)
+            return
+    else:
+        require(not args.automatic_head and HEX.fullmatch(args.base_db_sha256),
+                "Expected exact current signed database SHA256")
     require(requested, "Select at least one approved successful Lawn component run")
     root = Path(args.input)
     root.mkdir()
@@ -355,31 +399,48 @@ def prepare(args):
     for f in ("medusium.db", "medusium.db.sig", "medusium.files", "medusium.files.sig",
               "bundle-source.txt", "build-packages.txt", "SHA256SUMS"):
         fetch("x86_64/" + f, repo / f)
-    db, _, prior = verify_base(base, args.base_db_sha256,
+    digest = sha(repo / "medusium.db") if auto_head else args.base_db_sha256
+    db, _, prior = verify_base(base, digest,
                                lambda f: fetch("x86_64/" + f, repo / f))
     selected = {}
     for name, run_id in requested.items():
-        require(name not in db, f"{name} already in signed feed; never replace a published archive")
-        info = run_info(name, run_id)
+        if name in db:
+            require(auto_head, f"{name} already in signed feed; never replace a published archive")
+            print("Skip already published verified package:", filename(name))
+            continue
+        info = run_info(name, run_id, auto_head or None)
         folder = root / "incoming" / name
         folder.mkdir(parents=True)
         download_artifact(info, name, folder)
-        selected[name] = validate_artifact(folder, name, info)
-    (root / "selection.json").write_text(json.dumps({"base_db_sha256": args.base_db_sha256,
-        "selected": selected}, indent=2, sort_keys=True) + "\n")
+        selected[name] = validate_artifact(folder, name, info, auto_head or None)
+    if not selected:
+        emit_admission(False)
+        print("All requested versions already published; no signing or deployment.")
+        return
+    if auto_head and github_main() != auto_head:
+        emit_admission(False)
+        print("Main moved while preparing; skip stale automatic promotion.")
+        return
+    (root / "selection.json").write_text(json.dumps({"base_db_sha256": digest,
+        "automatic_head": auto_head, "selected": selected}, indent=2, sort_keys=True) + "\n")
+    emit_admission(True, digest, auto_head)
     print("Admitted: " + ", ".join(selected) + "; preserving " + ", ".join(db))
-
 
 def prepared(root):
     selection = json.loads((root / "selection.json").read_text())
     base = root / "base"
     old, oldfiles, prior = verify_base(base, selection["base_db_sha256"])
     new = selection["selected"]
+    auto_head = selection.get("automatic_head", "")
+    if auto_head:
+        require(re.fullmatch(r"[0-9a-f]{40}", auto_head)
+                and auto_head == os.environ["GITHUB_SHA"],
+                "Prepared automatic admission does not match publisher revision")
     require(new and set(new) <= set(LAWN) and not (set(new) & set(old)), "Unsafe package selection")
     require({p.name for p in (root / "incoming").iterdir()} == set(new), "Unexpected candidate set")
     for name, info in new.items():
         fields = ("run_id", "job_id", "artifact_id", "build_head", "artifact", "artifact_digest")
-        require(validate_artifact(root / "incoming" / name, name, {f: info[f] for f in fields}) == info,
+        require(validate_artifact(root / "incoming" / name, name, {f: info[f] for f in fields}, auto_head or None) == info,
                 "Prepared artifact changed")
     return selection, old, oldfiles, prior
 
@@ -456,6 +517,8 @@ def main():
     parser.add_argument("--input", default="promotion-input")
     parser.add_argument("--site", default="site")
     parser.add_argument("--base-db-sha256", default="")
+    parser.add_argument("--automatic-run-id", default="")
+    parser.add_argument("--automatic-head", default="")
     for name in LAWN:
         parser.add_argument("--" + name.removeprefix("lawn-") + "-run-id", default="")
     args = parser.parse_args()

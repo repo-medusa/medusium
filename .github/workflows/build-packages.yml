@@ -3,6 +3,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_run:
+    workflows:
+      - Build Lawn compositor preview (unsigned)
+      - Build Lawn shell previews (unsigned)
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       publish:
@@ -28,14 +34,16 @@ on:
 
 permissions: {}
 concurrency:
-  group: medusium-${{ github.ref }}
+  # All signed publishers (manual and automatic) share the existing lock.
+  # Verification-only pushes cannot cancel a queued signed publication.
+  group: ${{ (github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.publish)) && format('medusium-{0}', github.ref) || format('medusium-verify-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
   build:
     # A promotion preserves the already signed Bundle archive; do not rebuild
     # it or permit this verification-only build to replace the live feed.
-    if: github.event_name != 'workflow_dispatch' || !inputs.publish
+    if: github.event_name != 'workflow_run' && (github.event_name != 'workflow_dispatch' || !inputs.publish)
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -70,9 +78,20 @@ jobs:
           if-no-files-found: error
 
   prepare-promotion:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.publish) ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.head_branch == 'main' &&
+       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      promote: ${{ steps.admission.outputs.promote }}
+      base_db_sha256: ${{ steps.admission.outputs.base_db_sha256 }}
+      automatic_head: ${{ steps.admission.outputs.automatic_head }}
     permissions:
       contents: read
       actions: read
@@ -83,16 +102,24 @@ jobs:
       - name: Verify publisher admission rules
         run: python3 ci/test-promotion.py
       - name: Resolve and validate signed base and exact approved artifacts
+        id: admission
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_DB_SHA: ${{ inputs.base_db_sha256 }}
           COMPOSITOR_RUN: ${{ inputs.compositor_run_id }}
           DOCK_RUN: ${{ inputs.dock_run_id }}
           PANEL_RUN: ${{ inputs.panel_run_id }}
+          AUTO_RUN: ${{ github.event.workflow_run.id || '' }}
+          AUTO_HEAD: ${{ github.event.workflow_run.head_sha || '' }}
         run: |
-          python3 ci/promote.py prepare --base-db-sha256 "$BASE_DB_SHA" \
-            --compositor-run-id "$COMPOSITOR_RUN" --dock-run-id "$DOCK_RUN" --panel-run-id "$PANEL_RUN"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            python3 ci/promote.py prepare --automatic-run-id "$AUTO_RUN" --automatic-head "$AUTO_HEAD"
+          else
+            python3 ci/promote.py prepare --base-db-sha256 "$BASE_DB_SHA" \
+              --compositor-run-id "$COMPOSITOR_RUN" --dock-run-id "$DOCK_RUN" --panel-run-id "$PANEL_RUN"
+          fi
       - uses: actions/upload-artifact@v7
+        if: steps.admission.outputs.promote == 'true'
         with:
           name: promotion-input
           path: promotion-input/
@@ -101,7 +128,7 @@ jobs:
 
   sign:
     needs: prepare-promotion
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+    if: needs.prepare-promotion.outputs.promote == 'true' && github.ref == 'refs/heads/main'
     environment: signing
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -117,9 +144,15 @@ jobs:
           path: promotion-input
       - name: Confirm live base has not changed
         env:
-          BASE_DB_SHA: ${{ inputs.base_db_sha256 }}
+          BASE_DB_SHA: ${{ needs.prepare-promotion.outputs.base_db_sha256 }}
+          AUTO_HEAD: ${{ needs.prepare-promotion.outputs.automatic_head }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$BASE_DB_SHA" =~ ^[0-9a-f]{64}$ ]]
+          if [[ -n "$AUTO_HEAD" ]]; then
+            [[ "$AUTO_HEAD" == "$GITHUB_SHA" ]]
+            [[ "$AUTO_HEAD" == "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" ]]
+          fi
           curl -fsSL --proto '=https' --proto-redir '=https' --max-time 60 \
             -H 'Cache-Control: no-cache' https://repo-medusa.github.io/medusium/x86_64/medusium.db \
             -o current.db
