@@ -51,7 +51,7 @@ s = s.replace(anchor, anchor + "  export RUSTFLAGS=\"${RUSTFLAGS:-} -l dylib=icu
 p.write_text(s)
 PYRECIPE
     export RUSTUP_HOME=/build/rustup CARGO_HOME=/build/cargo RUSTUP_TOOLCHAIN=1.101.0
-    rustup toolchain install 1.101.0 --profile minimal --component rustfmt --no-self-update
+    rustup toolchain install 1.101.0 --profile minimal --no-self-update
     [[ $(rustc --version) == rustc\ 1.101.0\ * ]]
     rustc --version > /build/rust-version.txt
     # The upstream stage contains hashes of its real built payload. Arch
@@ -62,7 +62,9 @@ PYRECIPE
     export LAWN_SOURCE_COMMIT="$2"
     export XDG_RUNTIME_DIR=/build/runtime CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3
     export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
-    makepkg --noconfirm --cleanbuild --clean --log
+    # Source-owned Cargo checks run in the compositor CI, not again here.
+    # Keep the real build and archive/native-negative/headless smoke below.
+    makepkg --noconfirm --cleanbuild --clean --log --nocheck
     makepkg --printsrcinfo > .SRCINFO
 ' -- "$source_url" "$source_commit"
 mapfile -t packages < <(find /build/recipe -maxdepth 1 -type f -name 'lawn-compositor-*.pkg.tar.zst')
@@ -85,7 +87,7 @@ install -m644 "$pkg" /out/
 install -m644 /build/recipe/.SRCINFO /out/SRCINFO
 printf '%s\n' "$source_commit" >/out/lawn-compositor-source.txt
 printf '%s\n' '6e6d8d84eb244cd2f2b67abc627f556a378a10b1' >/out/lawn-toolkit-source.txt
-printf '%s\n' 'UNSIGNED PREVIEW: Arch build/tests/archive smoke, not native VM/physical session qualification; do not add to signed Medusium database.' >/out/QUALIFICATION.txt
+printf '%s\n' 'UNSIGNED EXPERIMENTAL CANDIDATE: locked Arch release build, archive validation and executable smoke; full source tests are not repeated here. Native VM/physical session qualification is separate. Signing requires the verified additive Medusium publisher.' >/out/QUALIFICATION.txt
 (cd /out && sha256sum ./*.pkg.tar.zst > SHA256SUMS)
 pacman -Q > /out/build-packages.txt
 install -m644 /build/rust-version.txt /out/rust-version.txt

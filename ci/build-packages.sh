@@ -11,10 +11,11 @@ install -d -o builder -g builder /build
 install -m644 /src/packaging/bundle-portal/PKGBUILD /build/PKGBUILD
 chown builder:builder /build/PKGBUILD
 
-# Build, including unit checks, without root and without a host D-Bus/GPU/FUSE.
+# Build the release package without root. Full source tests belong to Bundle CI;
+# keep the real archive and entrypoint checks below, without host D-Bus/GPU/FUSE.
 runuser -u builder -- bash -ec '
     cd /build
-    makepkg --noconfirm --cleanbuild --clean --log
+    makepkg --noconfirm --cleanbuild --clean --log --nocheck
     makepkg --printsrcinfo > .SRCINFO
 '
 mapfile -t packages < <(find /build -maxdepth 1 -type f -name 'bundle-portal-*.pkg.tar.zst')

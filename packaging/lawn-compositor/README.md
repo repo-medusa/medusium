@@ -8,7 +8,7 @@ Extra-Testing), and disables stripping/debug splitting, which would otherwise
 invalidate the source package's verified payload hashes. On Arch ICU4C 78,
 `icu-i18n.pc` exposes only `-licui18n` and marks `icu-uc` private, while the
 pinned Toolkit locale adapter directly calls resource functions in `icuuc`.
-The package recipe explicitly links `-l dylib=icuuc` during build and check.
+The package recipe explicitly links `-l dylib=icuuc` for its build/check functions.
 This is a build-host adaptation; a future Toolkit revision should probe
 `icu-uc` itself and the package adaptation can then be removed. No upstream
 source tree or runtime package metadata is replaced.
@@ -26,19 +26,21 @@ docker run --rm \
 ```
 
 The artifact is an unsigned, separately named **development preview**.
-It includes the real upstream check suite, package contents and executable
-headless/negative-native startup checks; it does not qualify native VM,
-physical hardware or display-manager authentication. It cannot reach Pages
-or signing through this workflow.
+Medusium uses `makepkg --nocheck` to build the locked release without repeating
+source Cargo tests/checks; those remain in the compositor source repository's
+CI. It still verifies the package contents and actual executable with
+headless and negative-native startup checks. That evidence does not qualify
+native VM, physical hardware or display-manager authentication, nor imply
+that the source repository's tests passed. The upstream recipe retains its
+check() for developers who explicitly run makepkg with checks enabled.
 
-Promotion is a separate maintainer decision after the exact source commit's
-upstream validation and native VM qualification, plus package evidence for
-Arch installation/rollback. The existing `Build and publish Medusium` publisher
-must remain the **only** publisher of `[medusium]`. At promotion, extend its
-strict package allowlist and build inputs to include the exact approved Lawn
-archive alongside (never instead of) `bundle-portal`, verify both SHA-256 and
-package identities, use a release-version sequence that increases under pacman `vercmp`
-(the current preview Git hash is not monotonic), and regenerate/sign the complete database in one run with
-the existing Medusium key. Never deploy this preview artifact by itself to the
-stable Pages location or publish a new key. No dependency or client is added
-to the signed feed by this preview lane.
+The build lane never has a signing key. The separate existing
+`Build and publish Medusium` publisher remains the **only** publisher of
+`[medusium]`. It can promote a verified successful package as experimental
+on current main, preserving each already signed archive (including the
+exact existing Bundle bytes). Do not imply stable native-session readiness:
+full source qualification, native VM/hardware and installation/rollback
+are separate release gates. Changing a published archive requires a new
+version/pkgrel that increases under pacman `vercmp` (the original preview
+Git hash alone is not monotonic). Do not overwrite an existing version's
+archive or deploy a partial feed.

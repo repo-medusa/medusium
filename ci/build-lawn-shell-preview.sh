@@ -23,7 +23,9 @@ runuser -u builder -- bash -ec '
     export LAWN_COMPONENT="$1" XDG_RUNTIME_DIR=/build/runtime
     unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS
     export CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
-    makepkg --noconfirm --cleanbuild --clean --log
+    # Do not duplicate full source tests; build default GUI release and
+    # validate the actual packaged CLI/archive below.
+    makepkg --noconfirm --cleanbuild --clean --log --nocheck
     makepkg --printsrcinfo > .SRCINFO
 ' -- "$component"
 mapfile -t pkgs < <(find /build -maxdepth 1 -type f -name "$name-*.pkg.tar.zst")
@@ -59,6 +61,6 @@ install -m644 "$pkg" /out/
 install -m644 /build/.SRCINFO /out/SRCINFO
 install -m644 /build/shared-libraries.txt /out/shared-libraries.txt
 install -m644 "/unpacked/usr/share/$name/source-revisions.tsv" /out/source-revisions.tsv
-printf '%s\n' 'UNSIGNED SHELL PREVIEW: isolated package tests, not a qualified native Lawn session or signed feed.' >/out/QUALIFICATION.txt
+printf '%s\n' 'UNSIGNED EXPERIMENTAL CANDIDATE: locked default-GUI release build, archive and CLI checks; source tests are not repeated here. A qualified native Lawn session requires separate validation. Signing requires the verified additive Medusium publisher.' >/out/QUALIFICATION.txt
 (cd /out && sha256sum ./*.pkg.tar.zst > SHA256SUMS)
 pacman -Q >/out/build-packages.txt

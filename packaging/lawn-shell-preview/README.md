@@ -33,9 +33,13 @@ docker run --rm \
 ```
 
 Use `panel` for the other package and an empty output directory. The
-artifact-only Actions matrix does the same. Full locked/default-GUI builds,
-source tests and archive checks, side-effect-free packaged CLI smoke and
-private bus tests are required; absence of private tokens no longer skips
-integrated tests. The actual GUI interaction, supervised compositor protocol
-consumption and real hardware/service acceptance require separate validation.
-No package from this workflow enters the signed feed.
+artifact-only Actions matrix does the same. It uses `makepkg --nocheck`
+for the locked default-GUI release and keeps archive checks plus safe packaged
+CLI smoke. Full source tests, including private-bus fixtures, remain in the
+client repositories, not duplicated in this package lane. The source CI's
+older private-token gates should be adapted to the now-public dependencies
+separately. Actual GUI interaction, supervised compositor protocol
+consumption and real hardware/service acceptance require independent
+validation; successful packaging is not proof of source CI or full session
+qualification. The build lane never signs; the separate verified Medusium
+publisher can add a successful artifact as experimental.
