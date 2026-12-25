@@ -25,6 +25,14 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      - name: Test installer without modifying the runner
+        run: |
+          bash -n install.sh
+          python3 ci/test-install.py
+          docker run --rm --network none \
+            -v "$PWD/install.sh:/src/install.sh:ro" \
+            -v "$PWD/ci/test-pacman-conf.sh:/src/test-pacman-conf.sh:ro" \
+            archlinux:base bash /src/test-pacman-conf.sh /src/install.sh
       - name: Build and verify Arch package
         run: |
           mkdir incoming

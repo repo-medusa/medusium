@@ -60,9 +60,10 @@ makepkg -s
 headless Wayland, а также отказ при недоступном native DRM.
 [Инструкция и условия переноса в подписанный репозиторий](packaging/lawn-compositor/README.md).
 
-`lawn-panel` и `lawn-dock` пока остаются отдельными предварительными
-клиентами; их нативные сценарии требуют интеграции и проверки. Toolkit и
-Framework — зависимости Rust, не отдельные требуемые pacman runtime-пакеты.
+`lawn-panel` и `lawn-dock` также собираются отдельно: [Actions → Build Lawn shell previews (unsigned)](https://github.com/repo-medusa/medusium/actions/workflows/build-lawn-shell-preview.yml).
+Это предварительные GUI-пакеты, а не подтверждённая совместная сессия.
+[Точные рецепты и проверки](packaging/lawn-shell-preview/README.md).
+Toolkit и Framework — зависимости Rust, не отдельные требуемые pacman runtime-пакеты.
 Calculator распространяется как Bundle, не как обычный пакет pacman.
 
 ## Публикация подписанного репозитория (для сопровождающего)
@@ -80,6 +81,45 @@ GitHub Pages. Настройте Settings → Pages → Source: GitHub Actions.
 сборка артефакта устроена отдельно и не требует секретов.
 
 ## Подключение к Arch Linux (после успешной публикации)
+
+Как в репозитории Cutefish, имеется установщик для Arch Linux / CachyOS x86_64:
+
+```bash
+curl -fsSL https://repo-medusa.github.io/medusium/install.sh | sudo bash
+```
+
+Он проверит полный отпечаток ключа и подпись базы, добавит только
+`[medusium]`, сохранив копию исходного `pacman.conf`, и после подтверждения
+предложит **полное обновление системы** и установку подписанного
+`medusium/bundle-portal`. Не устанавливает экспериментальные пакеты Lawn,
+не меняет другие репозитории и не выполняет частичное обновление. Требуется
+интерактивный терминал.
+
+Предпочтительный вариант — скачать скрипт, изучить его и только затем
+выполнить:
+
+```bash
+curl -fsSL -o medusium-install.sh https://repo-medusa.github.io/medusium/install.sh
+less medusium-install.sh
+sudo bash medusium-install.sh
+```
+
+Если требуется только подключить репозиторий, без обновления базы и установки:
+
+```bash
+curl -fsSL https://repo-medusa.github.io/medusium/install.sh | sudo bash -s -- --repo-only
+```
+
+Установщик не переписывает корректную существующую секцию, а при конфликте
+останавливается до изменения системы. Путь к резервной копии выводится при
+добавлении секции. Для отключения удалите только секцию `[medusium]` вручную
+или восстановите копию, если после её создания других изменений не было:
+не откатывайте последующие изменения `pacman.conf`. Удаление секции не удаляет
+уже установленные пакеты. Чтобы убрать доверие к отдельному ключу Medusium,
+после отключения репозитория можно выполнить
+`sudo pacman-key --delete B6E785567D738748313CB2E81B6342F65E523832`.
+
+### Ручное подключение
 
 Сначала скачайте открытый ключ по адресу
 `https://repo-medusa.github.io/medusium/medusium-key.asc` и сверьте полный
@@ -102,14 +142,14 @@ sudo pacman-key --lsign-key B6E785567D738748313CB2E81B6342F65E523832
 
 ```ini
 [medusium]
-SigLevel = Required
+SigLevel = Required TrustedOnly
 Server = https://repo-medusa.github.io/medusium/x86_64
 ```
 
 После появления подписанной базы:
 
 ```bash
-sudo pacman -Syu bundle-portal
+sudo pacman -Syu medusium/bundle-portal
 bundle-portal --version
 ```
 

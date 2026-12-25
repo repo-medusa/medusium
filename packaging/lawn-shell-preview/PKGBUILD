@@ -1,0 +1,110 @@
+# Maintainer: Medusium
+# Separate unsigned development package for each exact public shell client.
+: "${LAWN_COMPONENT:?Choose dock or panel}"
+case "$LAWN_COMPONENT" in
+    dock)
+        pkgname=lawn-dock
+        _commit=02e948b03f2c76af9d9f20fb540777b6cd937a4e
+        _framework=65c0f0d0b60c8a990d07ce1803e318060ead1ae1
+        pkgdesc='Lawn native Wayland application dock (development preview)'
+        ;;
+    panel)
+        pkgname=lawn-panel
+        _commit=20e3454c29f4cf898d69be458eb4b43dba434b70
+        _framework=874c104ccbfc2cdab816f8f2e1f47320b2c952ab
+        pkgdesc='Lawn native Wayland status panel (development preview)'
+        ;;
+    *) return 1 ;;
+esac
+_toolkit=05facb22b33c24c1bb4f5f166d25b420b448a989
+_rust=1.101.0
+pkgver="0.1.0.r${_commit:0:12}"
+pkgrel=1
+arch=('x86_64')
+url="https://github.com/os-medusa/$pkgname"
+license=('MIT' 'BSD-3-Clause')
+depends=('glibc' 'libgcc' 'wayland' 'libxkbcommon' 'libxkbcommon-x11' 'libxcb' 'libx11'
+         'fontconfig' 'freetype2' 'libglvnd' 'vulkan-icd-loader' 'alsa-lib'
+         'openssl' 'glib2' 'icu' 'systemd-libs' 'dbus')
+makedepends=('git' 'rustup' 'pkgconf' 'python' 'clang' 'gettext' 'vulkan-headers')
+optdepends=('vulkan-driver: accelerated GPU rendering or software Vulkan driver'
+            'lawn-compositor: optional Lawn native session; exact client integration remains unqualified')
+if [[ $LAWN_COMPONENT == panel ]]; then
+    depends+=('libpipewire')
+    optdepends+=('pipewire: live audio control' 'networkmanager: Wi-Fi and network control'
+                'bluez: Bluetooth control' 'upower: battery status'
+                'power-profiles-daemon: power profile support' 'cutefish-settings: compatible system settings')
+else
+    optdepends+=('bundle-portal: Bundle host opener via installed MIME association')
+fi
+options=('!debug' '!lto')
+source=("$pkgname::git+https://github.com/os-medusa/$pkgname.git#commit=$_commit"
+        "lawn-toolkit::git+https://github.com/os-medusa/lawn-toolkit.git#commit=$_toolkit"
+        "lawn-framework::git+https://github.com/os-medusa/lawn-framework.git#commit=$_framework")
+sha256sums=('SKIP' 'SKIP' 'SKIP') # full source VCS commit pins, verified below
+
+_rust_environment() {
+    export RUSTUP_HOME="$srcdir/rustup" CARGO_HOME="$srcdir/cargo" CARGO_TARGET_DIR="$srcdir/target"
+    # The pinned Toolkit supports this compile-time locale prefix. Keep
+    # original gettext domains, without replacing existing Cutefish catalogs.
+    export LAWN_LOCALE_DIR="/usr/share/$pkgname/locale"
+}
+prepare() {
+    [[ $(git -C "$srcdir/$pkgname" rev-parse HEAD) == "$_commit" ]]
+    [[ $(git -C "$srcdir/lawn-toolkit" rev-parse HEAD) == "$_toolkit" ]]
+    [[ $(git -C "$srcdir/lawn-framework" rev-parse HEAD) == "$_framework" ]]
+    cd "$srcdir/$pkgname"
+    mkdir -p deps
+    ln -s "$srcdir/lawn-toolkit" deps/lawn-toolkit
+    ln -s "$srcdir/lawn-framework" deps/lawn-framework
+    # Source-owned preparation validates exact pins and makes only its
+    # sanctioned, ignored Framework workspace dependency substitution.
+    bash scripts/prepare-deps.sh
+    _rust_environment
+    rustup toolchain install "$_rust" --profile minimal --component rustfmt --no-self-update
+    cargo +"$_rust" fetch --locked
+}
+build() {
+    cd "$srcdir/$pkgname"
+    _rust_environment
+    cargo +"$_rust" build --frozen --release --bin "$pkgname"
+}
+check() {
+    cd "$srcdir/$pkgname"
+    _rust_environment
+    cargo +"$_rust" fmt --check
+    cargo +"$_rust" test --frozen --no-default-features
+    if [[ $LAWN_COMPONENT == dock ]]; then
+        cargo +"$_rust" test --frozen --no-default-features --features files
+    else
+        cargo +"$_rust" test --frozen --no-default-features --features desktop,tray,audio
+        # Explicit isolated peer-only bus fixture; never ambient user D-Bus.
+        cargo +"$_rust" test --frozen --no-default-features --features tray --test tray_private_bus -- --ignored
+    fi
+    cargo +"$_rust" check --frozen --all-targets
+    cargo +"$_rust" test --frozen
+}
+package() {
+    _rust_environment
+    install -Dm755 "$CARGO_TARGET_DIR/release/$pkgname" "$pkgdir/usr/bin/$pkgname"
+    for repo in "$pkgname" lawn-toolkit lawn-framework; do
+        local notice
+        for notice in "$srcdir/$repo"/LICENSE*; do
+            [[ -f "$notice" ]] || continue
+            install -Dm644 "$notice" "$pkgdir/usr/share/licenses/$pkgname/$repo/$(basename "$notice")"
+        done
+        test -f "$pkgdir/usr/share/licenses/$pkgname/$repo/LICENSE"
+    done
+    for repo in lawn-toolkit lawn-framework; do
+        local po count=0 domain=${repo/lawn-/cutefish-}
+        for po in "$srcdir/$repo"/po/*.po; do
+            local mo="$pkgdir/usr/share/$pkgname/locale/$(basename "$po" .po)/LC_MESSAGES/$domain.mo"
+            mkdir -p "$(dirname "$mo")"
+            msgfmt --check-format -o "$mo" "$po"
+            count=$((count+1))
+        done
+        [[ $count == 23 ]]
+    done
+    mkdir -p "$pkgdir/usr/share/$pkgname"
+    printf '%s\t%s\n' "$pkgname" "$_commit" lawn-toolkit "$_toolkit" lawn-framework "$_framework" > "$pkgdir/usr/share/$pkgname/source-revisions.tsv"
+}

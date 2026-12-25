@@ -18,6 +18,7 @@ pkg="${packages[0]}"
 mkdir -p site/x86_64
 cp ci/medusium-key.asc site/medusium-key.asc
 cp ci/index.html site/index.html
+install -m755 install.sh site/install.sh
 cp "$pkg" site/x86_64/
 cp incoming/{bundle-source.txt,SHA256SUMS,build-packages.txt} site/x86_64/
 git rev-parse HEAD >site/revision

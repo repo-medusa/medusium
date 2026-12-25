@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Isolated unsigned build, no host services, no signing environment.
+set -euo pipefail
+[[ $# == 1 && $(id -u) == 0 && -d /out && -z $(find /out -mindepth 1 -print -quit) ]]
+case "$1" in
+    dock) component=dock; commit=02e948b03f2c76af9d9f20fb540777b6cd937a4e; app_id=ru.medusium.lawn.Dock ;;
+    panel) component=panel; commit=20e3454c29f4cf898d69be458eb4b43dba434b70; app_id=ru.medusium.lawn.Panel ;;
+    *) exit 2 ;;
+esac
+name="lawn-$component"
+pacman -Syu --needed --noconfirm base-devel git rustup pkgconf python clang gettext vulkan-headers \
+    glibc libgcc wayland libxkbcommon libxkbcommon-x11 libxcb libx11 fontconfig freetype2 \
+    libglvnd vulkan-icd-loader alsa-lib openssl glib2 icu systemd-libs dbus \
+    mesa vulkan-swrast libpipewire noto-fonts noto-fonts-cjk noto-fonts-emoji
+useradd --create-home --shell /bin/bash builder
+install -d -o builder -g builder /build /build/runtime
+chmod 700 /build/runtime
+install -m644 /src/packaging/lawn-shell-preview/PKGBUILD /build/PKGBUILD
+chown builder:builder /build/PKGBUILD
+runuser -u builder -- bash -ec '
+    cd /build
+    export LAWN_COMPONENT="$1" XDG_RUNTIME_DIR=/build/runtime
+    unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS
+    export CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+    makepkg --noconfirm --cleanbuild --clean --log
+    makepkg --printsrcinfo > .SRCINFO
+' -- "$component"
+mapfile -t pkgs < <(find /build -maxdepth 1 -type f -name "$name-*.pkg.tar.zst")
+[[ ${#pkgs[@]} == 1 ]]
+pkg=${pkgs[0]}
+[[ $(basename "$pkg") == "$name-0.1.0.r${commit:0:12}-1-x86_64.pkg.tar.zst" ]]
+mkdir /unpacked
+bsdtar -xf "$pkg" -C /unpacked
+grep -qx "pkgname = $name" /unpacked/.PKGINFO
+grep -qx "pkgver = 0.1.0.r${commit:0:12}-1" /unpacked/.PKGINFO
+grep -qx 'arch = x86_64' /unpacked/.PKGINFO
+binary="/unpacked/usr/bin/$name"
+test -f "$binary" && test -x "$binary" && test ! -u "$binary" && test ! -g "$binary"
+# Assert no global Cutefish catalogs, services, autostart entries or files.
+[[ $(find /unpacked/usr/bin -type f -printf '%f\n') == "$name" ]]
+for path in /unpacked/etc /unpacked/usr/share/locale /unpacked/usr/share/dbus-1 /unpacked/usr/share/applications /unpacked/usr/lib/systemd; do
+    test ! -e "$path"
+done
+for domain in toolkit framework; do
+    [[ $(find "/unpacked/usr/share/$name/locale" -name "cutefish-$domain.mo" -type f | wc -l) == 23 ]]
+done
+ldd "$binary" | tee /build/shared-libraries.txt
+! grep -Fq 'not found' /build/shared-libraries.txt
+# Execute the actual packaged GUI-enabled binary, but only side-effect-free
+# entry points. This does not establish live Wayland shell interoperability.
+[[ $(runuser -u builder -- "$binary" --version) == "$app_id 0.1.0" ]]
+if [[ $component == panel ]]; then
+    test -n "$(runuser -u builder -- "$binary" --clock)"
+else
+    runuser -u builder -- "$binary" --list
+fi
+install -m644 "$pkg" /out/
+install -m644 /build/.SRCINFO /out/SRCINFO
+install -m644 /build/shared-libraries.txt /out/shared-libraries.txt
+install -m644 "/unpacked/usr/share/$name/source-revisions.tsv" /out/source-revisions.tsv
+printf '%s\n' 'UNSIGNED SHELL PREVIEW: isolated package tests, not a qualified native Lawn session or signed feed.' >/out/QUALIFICATION.txt
+(cd /out && sha256sum ./*.pkg.tar.zst > SHA256SUMS)
+pacman -Q >/out/build-packages.txt

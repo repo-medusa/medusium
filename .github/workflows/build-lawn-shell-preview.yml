@@ -1,0 +1,49 @@
+name: Build Lawn shell previews (unsigned)
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-lawn-shell-preview.yml'
+      - 'ci/build-lawn-shell-preview.sh'
+      - 'packaging/lawn-shell-preview/**'
+  pull_request:
+    paths:
+      - '.github/workflows/build-lawn-shell-preview.yml'
+      - 'ci/build-lawn-shell-preview.sh'
+      - 'packaging/lawn-shell-preview/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: lawn-shell-preview-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  arch-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [dock, panel]
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Build and verify pinned native client package
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          mkdir shell-preview
+          docker run --rm \
+            -v "$PWD/packaging:/src/packaging:ro" \
+            -v "$PWD/ci:/src/ci:ro" \
+            -v "$PWD/shell-preview:/out" \
+            archlinux:base bash /src/ci/build-lawn-shell-preview.sh "$COMPONENT"
+          test -z "$(find shell-preview -mindepth 1 ! -type f -print -quit)"
+          (cd shell-preview && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lawn-${{ matrix.component }}-preview-x86_64
+          path: shell-preview/
+          if-no-files-found: error
+          retention-days: 14
