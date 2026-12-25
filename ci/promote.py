@@ -1,0 +1,474 @@
+#!/usr/bin/env python3
+"""Promote only reviewed Arch build artifacts. No build or GitHub API read
+has access to the signing secret; the signer revalidates the received input.
+Never replace/remove any existing signed package in this first-release lane.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import urllib.request
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+REPO = "repo-medusa/medusium"
+URL = "https://repo-medusa.github.io/medusium/"
+PLAN = json.loads((HERE / "promotion-plan.json").read_text())
+LAWN = PLAN["lawn"]
+PACKAGES = {"bundle-portal": PLAN["bundle"], **LAWN}
+HEX = re.compile(r"[0-9a-f]{64}")
+LIMIT = 2 * 1024**3
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def sha(path):
+    require(path.is_file() and not path.is_symlink(), f"Not a regular file: {path}")
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def check_sha(path, expected):
+    require(HEX.fullmatch(expected) and sha(path) == expected, f"Bad SHA256: {path}")
+
+
+def exact_text(path, expected):
+    require(path.is_file() and not path.is_symlink() and path.read_text() == expected,
+            f"Unexpected metadata: {path}")
+
+
+def filename(name):
+    return f"{name}-{PACKAGES[name]['version']}-x86_64.pkg.tar.zst"
+
+
+def directory(name):
+    return f"{name}-{PACKAGES[name]['version']}"
+
+
+def copy(path, dest):
+    require(path.is_file() and not path.is_symlink(), f"Non-regular input: {path}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(path, dest)
+
+
+def command(*args):
+    return subprocess.check_output(args, text=True)
+
+
+def fetch(relative, target):
+    require(not relative.startswith("/") and ".." not in relative.split("/"), "Unsafe URL")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Fixed HTTPS authority; do not inherit a redirect to an unrelated host.
+    req = urllib.request.Request(URL + relative, headers={"Cache-Control": "no-cache"})
+    with urllib.request.urlopen(req, timeout=90) as response:
+        require(response.geturl() == URL + relative, "Unexpected download redirect")
+        count = 0
+        with target.open("xb") as out:
+            while data := response.read(1024 * 1024):
+                count += len(data)
+                require(count <= LIMIT, "Download too large")
+                out.write(data)
+    require(count > 0, f"Empty download: {relative}")
+
+
+def primary_fingerprints(key):
+    with tempfile.TemporaryDirectory() as home:
+        output = command("gpg", "--no-options", "--batch", "--homedir", home,
+                         "--with-colons", "--show-keys", "--fingerprint", str(key))
+    result = []
+    primary = False
+    for line in output.splitlines():
+        fields = line.split(":")
+        if fields[0] == "pub":
+            primary = True
+        elif fields[0] == "fpr" and primary:
+            result.append(fields[9])
+            primary = False
+    return result
+
+
+class Verifier:
+    def __init__(self, key):
+        check_sha(key, PLAN["key_sha256"])
+        require(primary_fingerprints(key) == [PLAN["fingerprint"]], "Unexpected signing key")
+        self.temp = tempfile.TemporaryDirectory()
+        self.keyring = Path(self.temp.name) / "public.gpg"
+        subprocess.run(["gpg", "--no-options", "--batch", "--homedir", self.temp.name,
+                        "--dearmor", "--output", str(self.keyring), str(key)], check=True)
+
+    def verify(self, path):
+        require(path.is_file() and not path.is_symlink(), f"Missing signed file {path}")
+        sig = Path(str(path) + ".sig")
+        require(sig.is_file() and not sig.is_symlink(), f"Missing signature {sig}")
+        if shutil.which("gpgv"):
+            args = ["gpgv", "--homedir", self.temp.name, "--keyring", str(self.keyring)]
+        else:
+            # Local minimal-cloud verification only. Normal Actions uses gpgv.
+            args = ["gpg", "--no-options", "--batch", "--homedir", self.temp.name,
+                    "--no-default-keyring", "--keyring", str(self.keyring), "--verify"]
+        subprocess.run([*args, str(sig), str(path)], check=True, stdout=subprocess.DEVNULL)
+
+    def close(self):
+        self.temp.cleanup()
+
+
+def parse_desc(data):
+    result = {}
+    for block in data.decode("utf-8").strip().split("\n\n"):
+        header, *values = block.splitlines()
+        require(header.startswith("%") and header.endswith("%") and header not in result,
+                "Malformed repo metadata")
+        result[header] = values
+    return result
+
+
+def entries(path, is_files=False):
+    """Read only metadata bytes, never extract attacker-controlled paths."""
+    result = {}
+    seen = set()
+    with tarfile.open(path, "r:gz") as archive:
+        for member in archive:
+            normalized = member.name.rstrip("/")
+            require(normalized not in seen and not normalized.startswith("/"), "Invalid DB path")
+            seen.add(normalized)
+            parts = normalized.split("/")
+            require(len(parts) in (1, 2) and all(p not in ("", ".", "..") for p in parts),
+                    "Invalid DB member")
+            name = next((n for n in PACKAGES if directory(n) == parts[0]), None)
+            require(name is not None, f"Unexpected repo package directory {parts[0]}")
+            if member.isdir():
+                require(len(parts) == 1, "Unexpected DB directory")
+                continue
+            require(member.isfile() and len(parts) == 2 and member.size < 16 * 1024**2,
+                    "Invalid DB entry")
+            allowed = ("desc", "files") if is_files else ("desc", "depends")
+            require(parts[1] in allowed, f"Unexpected DB member {parts[1]}")
+            result.setdefault(name, {})[parts[1]] = archive.extractfile(member).read()
+    for name, files in result.items():
+        require("desc" in files and (not is_files or "files" in files), "Incomplete DB entry")
+        desc = parse_desc(files["desc"])
+        for k, v in {"%NAME%": name, "%VERSION%": PACKAGES[name]["version"],
+                     "%ARCH%": "x86_64", "%FILENAME%": filename(name)}.items():
+            require(desc.get(k) == [v], f"Unexpected {k} for {name}")
+        require(len(desc.get("%SHA256SUM%", [])) == 1 and
+                HEX.fullmatch(desc["%SHA256SUM%"][0]), "Missing archive checksum")
+    require("bundle-portal" in result, "Existing Bundle package absent")
+    return result
+
+
+def db_pair(repo, verifier):
+    for name in ("medusium.db", "medusium.files"):
+        verifier.verify(repo / name)
+    db = entries(repo / "medusium.db")
+    files = entries(repo / "medusium.files", True)
+    require(db.keys() == files.keys(), "Database/file index mismatch")
+    for name in db:
+        require(db[name]["desc"] == files[name]["desc"], "Database/file metadata mismatch")
+    return db, files
+
+
+def verify_package(path, name):
+    require(path.name == filename(name), "Unexpected package filename")
+    info = command("tar", "--zstd", "-xOf", str(path), ".PKGINFO")
+    for key, val in {"pkgname": name, "pkgver": PACKAGES[name]["version"], "arch": "x86_64"}.items():
+        require(re.findall(rf"^{key} = (.*)$", info, re.M) == [val], f"Unexpected {key} in {path}")
+    listing = command("tar", "--zstd", "-tf", str(path)).splitlines()
+    require(len(listing) == len(set(listing)), "Duplicate tar members")
+    for item in listing:
+        require(not item.startswith("/") and ".." not in item.split("/"), "Unsafe tar path")
+
+
+def verify_repo_packages(repo, db, verifier):
+    for name, metadata in db.items():
+        pkg = repo / filename(name)
+        digest = parse_desc(metadata["desc"])["%SHA256SUM%"][0]
+        check_sha(pkg, digest)
+        verifier.verify(pkg)
+        verify_package(pkg, name)
+        if name == "bundle-portal":
+            check_sha(pkg, PLAN["bundle"]["sha256"])
+            check_sha(Path(str(pkg) + ".sig"), PLAN["bundle"]["signature_sha256"])
+
+
+def archive_names(meta):
+    if "framework" in meta:
+        return {"SRCINFO", "SHA256SUMS", "source-revisions.tsv", "shared-libraries.txt",
+                "QUALIFICATION.txt", "build-packages.txt"}
+    return {"SRCINFO", "SHA256SUMS", "lawn-compositor-source.txt", "lawn-toolkit-source.txt",
+            "QUALIFICATION.txt", "build-packages.txt", "rust-version.txt"}
+
+
+def package_sums(repo, db):
+    expected = {filename(name): parse_desc(meta["desc"])["%SHA256SUM%"][0]
+                for name, meta in db.items()}
+    actual = {}
+    for line in (repo / "SHA256SUMS").read_text().splitlines():
+        match = re.fullmatch(r"([0-9a-f]{64})  (?:\./)?([^/]+)", line)
+        require(match is not None and match[2] not in actual, "Unexpected SHA256SUMS")
+        actual[match[2]] = match[1]
+    require(actual == expected, "Archive checksums differ from signed database")
+
+
+def verify_prior_provenance(repo, db, verifier, obtain=None):
+    names = set(db) - {"bundle-portal"}
+    if not names:
+        require(not (repo / "lawn-provenance.json").exists(), "Unexpected Lawn provenance")
+        return {}
+    if obtain:
+        for f in ("lawn-provenance.json", "lawn-provenance.json.sig"):
+            obtain(f)
+    verifier.verify(repo / "lawn-provenance.json")
+    previous = json.loads((repo / "lawn-provenance.json").read_text())
+    require(previous.get("qualification") == "experimental" and set(previous["packages"]) == names,
+            "Prior Lawn provenance does not match signed feed")
+    for name, info in previous["packages"].items():
+        require(info["sha256"] == parse_desc(db[name]["desc"])["%SHA256SUM%"][0],
+                "Prior artifact provenance does not match signed DB")
+        require(info["source"] == LAWN[name]["source"] and info["toolkit"] == LAWN[name]["toolkit"]
+                and info.get("framework") == LAWN[name].get("framework"), "Unexpected prior source")
+        require(set(info["evidence"]) == archive_names(LAWN[name]), "Unexpected provenance files")
+        for file, digest in info["evidence"].items():
+            rel = f"provenance/{name}/{file}"
+            if obtain:
+                obtain(rel)
+            check_sha(repo / rel, digest)
+    return previous["packages"]
+
+
+def verify_base(base, digest, obtain=None):
+    repo = base / "x86_64"
+    check_sha(base / "install.sh", PLAN["installer_sha256"])
+    check_sha(repo / "medusium.db", digest)
+    exact_text(repo / "bundle-source.txt", PLAN["bundle"]["source"] + "\n")
+    verifier = Verifier(base / "medusium-key.asc")
+    try:
+        db, files = db_pair(repo, verifier)
+        if obtain:
+            for name in db:
+                obtain(filename(name))
+                obtain(filename(name) + ".sig")
+        verify_repo_packages(repo, db, verifier)
+        package_sums(repo, db)
+        prior = verify_prior_provenance(repo, db, verifier, obtain)
+        return db, files, prior
+    finally:
+        verifier.close()
+
+
+def run_info(name, run_id):
+    require(re.fullmatch(r"[1-9][0-9]{0,19}", run_id), "Invalid Actions run ID")
+    meta = LAWN[name]
+    run = json.loads(command("gh", "api", f"repos/{REPO}/actions/runs/{run_id}"))
+    require(run["id"] == int(run_id) and run["head_repository"]["full_name"] == REPO
+            and run["head_branch"] == "main" and run["head_sha"] == meta["build_head"]
+            and run["path"] == meta["workflow"] and run["event"] in ("push", "workflow_dispatch")
+            and run["status"] == "completed" and run["conclusion"] in ("success", "failure"),
+            f"Run {run_id} is not an approved completed build")
+    jobs = json.loads(command("gh", "api", f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100"))["jobs"]
+    matches = [j for j in jobs if j["name"] == meta["job"]]
+    require(len(matches) == 1 and matches[0]["conclusion"] == "success",
+            f"Approved build job failed/missing for {name}")
+    require(all(step["conclusion"] in ("success", "skipped") for step in matches[0]["steps"])
+            and any("upload-artifact" in step["name"] and step["conclusion"] == "success"
+                    for step in matches[0]["steps"]), "Artifact build/upload not successful")
+    artifacts = json.loads(command("gh", "api",
+                         f"repos/{REPO}/actions/runs/{run_id}/artifacts?per_page=100"))["artifacts"]
+    artifacts = [a for a in artifacts if a["name"] == meta["artifact"]
+                 and not a["expired"] and a["size_in_bytes"] > 0]
+    require(len(artifacts) == 1, f"Missing/expired/ambiguous artifact {name}")
+    digest = artifacts[0].get("digest", "")
+    require(re.fullmatch(r"sha256:[0-9a-f]{64}", digest), "Missing immutable GitHub artifact digest")
+    return {"run_id": int(run_id), "job_id": matches[0]["id"],
+            "artifact_id": artifacts[0]["id"], "build_head": meta["build_head"],
+            "artifact": meta["artifact"], "artifact_digest": digest}
+
+
+def download_artifact(info, name, folder):
+    # Fetch immutable ZIP by artifact ID, compare GitHub's digest, and extract
+    # only the exact flat allowlist rather than arbitrary ZIP paths.
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = Path(tmp) / "artifact.zip"
+        with archive.open("wb") as f:
+            subprocess.run(["gh", "api", f"repos/{REPO}/actions/artifacts/{info['artifact_id']}/zip"],
+                           stdout=f, check=True)
+        check_sha(archive, info["artifact_digest"].removeprefix("sha256:"))
+        expected = archive_names(LAWN[name]) | {filename(name)}
+        with zipfile.ZipFile(archive) as z:
+            entries = z.infolist()
+            require(len(entries) == len(expected) and {e.filename for e in entries} == expected,
+                    "Unexpected artifact ZIP members")
+            for e in entries:
+                require(not e.is_dir() and e.file_size <= LIMIT, "Unsafe artifact member")
+                with z.open(e) as source, (folder / e.filename).open("xb") as out:
+                    shutil.copyfileobj(source, out)
+
+
+def validate_artifact(folder, name, info):
+    meta = LAWN[name]
+    evidence = archive_names(meta)
+    actual = list(folder.iterdir())
+    require(all(f.is_file() and not f.is_symlink() for f in actual)
+            and {f.name for f in actual} == evidence | {filename(name)}, f"Unexpected artifact files for {name}")
+    pkg = folder / filename(name)
+    digest = sha(pkg)
+    sums = (folder / "SHA256SUMS").read_text().splitlines()
+    require(sums in ([f"{digest}  ./{pkg.name}"], [f"{digest}  {pkg.name}"]), "Artifact checksum mismatch")
+    verify_package(pkg, name)
+    require("UNSIGNED" in (folder / "QUALIFICATION.txt").read_text(), "Missing preview qualification")
+    if "framework" in meta:
+        tsv = f"{name}\t{meta['source']}\nlawn-toolkit\t{meta['toolkit']}\nlawn-framework\t{meta['framework']}\n"
+        exact_text(folder / "source-revisions.tsv", tsv)
+        content = command("tar", "--zstd", "-xOf", str(pkg), f"usr/share/{name}/source-revisions.tsv")
+        require(content == tsv, "Package embedded source pin mismatch")
+    else:
+        exact_text(folder / "lawn-compositor-source.txt", meta["source"] + "\n")
+        exact_text(folder / "lawn-toolkit-source.txt", meta["toolkit"] + "\n")
+        require((folder / "rust-version.txt").read_text().startswith("rustc 1.101.0 "), "Unexpected Rust")
+    require(info["build_head"] == meta["build_head"] and info["artifact"] == meta["artifact"],
+            "Wrong build identity")
+    return {**info, "source": meta["source"], "toolkit": meta["toolkit"],
+            **({"framework": meta["framework"]} if "framework" in meta else {}),
+            "filename": filename(name), "sha256": digest,
+            "evidence": {f: sha(folder / f) for f in sorted(evidence)}}
+
+
+def prepare(args):
+    require(HEX.fullmatch(args.base_db_sha256), "Expected exact current signed database SHA256")
+    requested = {name: getattr(args, name.removeprefix("lawn-") + "_run_id") for name in LAWN}
+    requested = {n: v for n, v in requested.items() if v}
+    require(requested, "Select at least one approved successful Lawn component run")
+    root = Path(args.input)
+    root.mkdir()
+    base = root / "base"
+    repo = base / "x86_64"
+    for f in ("revision", "medusium-key.asc", "install.sh"):
+        fetch(f, base / f)
+    for f in ("medusium.db", "medusium.db.sig", "medusium.files", "medusium.files.sig",
+              "bundle-source.txt", "build-packages.txt", "SHA256SUMS"):
+        fetch("x86_64/" + f, repo / f)
+    db, _, prior = verify_base(base, args.base_db_sha256,
+                               lambda f: fetch("x86_64/" + f, repo / f))
+    selected = {}
+    for name, run_id in requested.items():
+        require(name not in db, f"{name} already in signed feed; never replace a published archive")
+        info = run_info(name, run_id)
+        folder = root / "incoming" / name
+        folder.mkdir(parents=True)
+        download_artifact(info, name, folder)
+        selected[name] = validate_artifact(folder, name, info)
+    (root / "selection.json").write_text(json.dumps({"base_db_sha256": args.base_db_sha256,
+        "selected": selected}, indent=2, sort_keys=True) + "\n")
+    print("Admitted: " + ", ".join(selected) + "; preserving " + ", ".join(db))
+
+
+def prepared(root):
+    selection = json.loads((root / "selection.json").read_text())
+    base = root / "base"
+    old, oldfiles, prior = verify_base(base, selection["base_db_sha256"])
+    new = selection["selected"]
+    require(new and set(new) <= set(LAWN) and not (set(new) & set(old)), "Unsafe package selection")
+    require({p.name for p in (root / "incoming").iterdir()} == set(new), "Unexpected candidate set")
+    for name, info in new.items():
+        fields = ("run_id", "job_id", "artifact_id", "build_head", "artifact", "artifact_digest")
+        require(validate_artifact(root / "incoming" / name, name, {f: info[f] for f in fields}) == info,
+                "Prepared artifact changed")
+    return selection, old, oldfiles, prior
+
+
+def stage(args):
+    root, site = Path(args.input), Path(args.site)
+    selection, old, _, prior = prepared(root)
+    site.mkdir()
+    repo = site / "x86_64"
+    base = root / "base"
+    existing = base / "x86_64"
+    for f in ("medusium-key.asc", "install.sh"):
+        copy(base / f, site / f)
+        check_sha(HERE.parent / ("install.sh" if f == "install.sh" else "ci/medusium-key.asc"), sha(base/f))
+    copy(HERE / "index.html", site / "index.html")
+    for f in ("bundle-source.txt", "build-packages.txt"):
+        copy(existing / f, repo / f)
+    for f in ("medusium.db", "medusium.files"):
+        copy(existing / f, repo / (f + ".tar.gz"))
+    for name in old:
+        for f in (filename(name), filename(name) + ".sig"):
+            copy(existing / f, repo / f)
+    for name, info in prior.items():
+        for file in info["evidence"]:
+            rel = Path("provenance") / name / file
+            copy(existing / rel, repo / rel)
+    for name, info in selection["selected"].items():
+        source = root / "incoming" / name
+        copy(source / filename(name), repo / filename(name))
+        for file in info["evidence"]:
+            copy(source / file, repo / "provenance" / name / file)
+    all_info = {**prior, **selection["selected"]}
+    (repo / "lawn-provenance.json").write_text(json.dumps(
+        {"qualification": "experimental", "packages": all_info}, indent=2, sort_keys=True) + "\n")
+    (site / "revision").write_text(os.environ["GITHUB_SHA"] + "\n")
+    # The actual new database is built by repo-add only after package signatures.
+    (repo / "SHA256SUMS").write_text("".join(f"{sha(repo/filename(name))}  {filename(name)}\n"
+                                             for name in sorted(set(old) | set(selection["selected"]))))
+
+
+def verify_final(args):
+    root, site = Path(args.input), Path(args.site)
+    selection, old, oldfiles, prior = prepared(root)
+    repo = site / "x86_64"
+    check_sha(site / "install.sh", PLAN["installer_sha256"])
+    verifier = Verifier(site / "medusium-key.asc")
+    try:
+        db, files = db_pair(repo, verifier)
+        require(set(db) == set(old) | set(selection["selected"]), "Final feed lost or added an unexpected package")
+        for name in old:
+            require(old[name] == db[name] and oldfiles[name] == files[name], "Existing database entry changed")
+            for f in (filename(name), filename(name) + ".sig"):
+                check_sha(repo / f, sha(root / "base" / "x86_64" / f))
+        for name, info in selection["selected"].items():
+            require(parse_desc(db[name]["desc"])["%SHA256SUM%"] == [info["sha256"]],
+                    "Admission checksum changed")
+        verify_repo_packages(repo, db, verifier)
+        package_sums(repo, db)
+        provenance = verify_prior_provenance(repo, db, verifier)
+        require(provenance == {**prior, **selection["selected"]}, "Provenance changed")
+        for f in ("bundle-source.txt", "build-packages.txt"):
+            check_sha(repo / f, sha(root / "base" / "x86_64" / f))
+        for alias in ("medusium.db", "medusium.files"):
+            check_sha(repo / (alias+".tar.gz"), sha(repo / alias))
+            check_sha(repo / (alias+".tar.gz.sig"), sha(repo / (alias+".sig")))
+        print("Verified signed feed: " + ", ".join(sorted(db)))
+    finally:
+        verifier.close()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("command", choices=["prepare", "stage", "verify-final", "new-files"])
+    parser.add_argument("--input", default="promotion-input")
+    parser.add_argument("--site", default="site")
+    parser.add_argument("--base-db-sha256", default="")
+    for name in LAWN:
+        parser.add_argument("--" + name.removeprefix("lawn-") + "-run-id", default="")
+    args = parser.parse_args()
+    if args.command == "prepare":
+        prepare(args)
+    elif args.command == "stage":
+        stage(args)
+    elif args.command == "verify-final":
+        verify_final(args)
+    else:
+        selection, _, _, _ = prepared(Path(args.input))
+        print("\n".join(filename(name) for name in selection["selected"]))
+
+
+if __name__ == "__main__":
+    main()

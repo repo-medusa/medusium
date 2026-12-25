@@ -1,0 +1,42 @@
+{
+  "fingerprint": "B6E785567D738748313CB2E81B6342F65E523832",
+  "key_sha256": "470af77e733da445bab16b6388cf6935698a95d072036e9881dc10200fe57392",
+  "installer_sha256": "3de1d03580e5613f830d7cf7b0b4adecb509842359b2d53232a8269a62bca8ab",
+  "bundle": {
+    "version": "0.4.0rc2-1",
+    "source": "49ccf117650d663a9f4588d1abf7e8b7f2d53f12",
+    "sha256": "f9fb7f02af94da7a4fcd6c728b5b60dec9383958631d3da235af477d89f51cb9",
+    "signature_sha256": "5d17d1f8993ab1637400d7fc7aa0044b7d0fa6dbe0bc0347854875a74f534586"
+  },
+  "lawn": {
+    "lawn-compositor": {
+      "version": "0.1.0.rd68d51f89bf9-1",
+      "source": "d68d51f89bf9f8839c6f38ca8a81c81cdc611061",
+      "toolkit": "6e6d8d84eb244cd2f2b67abc627f556a378a10b1",
+      "workflow": ".github/workflows/build-lawn-preview.yml",
+      "job": "arch-preview",
+      "build_head": "b81fa30ac45268ae3ef4f42914fe47317c400210",
+      "artifact": "lawn-compositor-preview-x86_64"
+    },
+    "lawn-dock": {
+      "version": "0.1.0.r02e948b03f2c-1",
+      "source": "02e948b03f2c76af9d9f20fb540777b6cd937a4e",
+      "toolkit": "05facb22b33c24c1bb4f5f166d25b420b448a989",
+      "framework": "65c0f0d0b60c8a990d07ce1803e318060ead1ae1",
+      "workflow": ".github/workflows/build-lawn-shell-preview.yml",
+      "job": "arch-preview (dock)",
+      "build_head": "b81fa30ac45268ae3ef4f42914fe47317c400210",
+      "artifact": "lawn-dock-preview-x86_64"
+    },
+    "lawn-panel": {
+      "version": "0.1.0.r20e3454c29f4-1",
+      "source": "20e3454c29f4cf898d69be458eb4b43dba434b70",
+      "toolkit": "05facb22b33c24c1bb4f5f166d25b420b448a989",
+      "framework": "874c104ccbfc2cdab816f8f2e1f47320b2c952ab",
+      "workflow": ".github/workflows/build-lawn-shell-preview.yml",
+      "job": "arch-preview (panel)",
+      "build_head": "b81fa30ac45268ae3ef4f42914fe47317c400210",
+      "artifact": "lawn-panel-preview-x86_64"
+    }
+  }
+}

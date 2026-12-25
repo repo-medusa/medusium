@@ -6,9 +6,25 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish signed pacman repository to GitHub Pages (requires signing environment)
+        description: Extend the signed Medusium feed with verified experimental Lawn packages
         type: boolean
         default: false
+      base_db_sha256:
+        description: Exact SHA256 of the current published signed medusium.db
+        type: string
+        required: false
+      compositor_run_id:
+        description: Approved completed compositor preview run ID (omit to retain existing)
+        type: string
+        required: false
+      dock_run_id:
+        description: Approved completed Dock preview run ID (omit to retain existing)
+        type: string
+        required: false
+      panel_run_id:
+        description: Approved completed Panel preview run ID (omit to retain existing)
+        type: string
+        required: false
 
 permissions: {}
 concurrency:
@@ -17,6 +33,9 @@ concurrency:
 
 jobs:
   build:
+    # A promotion preserves the already signed Bundle archive; do not rebuild
+    # it or permit this verification-only build to replace the live feed.
+    if: github.event_name != 'workflow_dispatch' || !inputs.publish
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -29,6 +48,7 @@ jobs:
         run: |
           bash -n install.sh
           python3 ci/test-install.py
+          python3 ci/test-promotion.py
           docker run --rm --network none \
             -v "$PWD/install.sh:/src/install.sh:ro" \
             -v "$PWD/ci/test-pacman-conf.sh:/src/test-pacman-conf.sh:ro" \
@@ -49,12 +69,42 @@ jobs:
           path: incoming/
           if-no-files-found: error
 
-  sign:
+  prepare-promotion:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
-    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Verify publisher admission rules
+        run: python3 ci/test-promotion.py
+      - name: Resolve and validate signed base and exact approved artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_DB_SHA: ${{ inputs.base_db_sha256 }}
+          COMPOSITOR_RUN: ${{ inputs.compositor_run_id }}
+          DOCK_RUN: ${{ inputs.dock_run_id }}
+          PANEL_RUN: ${{ inputs.panel_run_id }}
+        run: |
+          python3 ci/promote.py prepare --base-db-sha256 "$BASE_DB_SHA" \
+            --compositor-run-id "$COMPOSITOR_RUN" --dock-run-id "$DOCK_RUN" --panel-run-id "$PANEL_RUN"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: promotion-input
+          path: promotion-input/
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    needs: prepare-promotion
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
     environment: signing
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -63,9 +113,18 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: packages-x86_64
-          path: incoming
-      - name: Sign package and repository database
+          name: promotion-input
+          path: promotion-input
+      - name: Confirm live base has not changed
+        env:
+          BASE_DB_SHA: ${{ inputs.base_db_sha256 }}
+        run: |
+          [[ "$BASE_DB_SHA" =~ ^[0-9a-f]{64}$ ]]
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 60 \
+            -H 'Cache-Control: no-cache' https://repo-medusa.github.io/medusium/x86_64/medusium.db \
+            -o current.db
+          printf '%s  current.db\n' "$BASE_DB_SHA" | sha256sum -c -
+      - name: Sign and verify the extended package and repository database
         run: bash ci/sign.sh
         env:
           SIGNING_KEY: ${{ secrets.MEDUSA_SIGNING_KEY }}
