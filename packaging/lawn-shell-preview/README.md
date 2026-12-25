@@ -15,7 +15,10 @@ or copied into this Medusium repository. Toolkit/Framework are linked Rust
 source dependencies; they do not become redundant runtime pacman packages.
 Each archive includes its original Toolkit/Framework catalogs at a private
 compile-time locale prefix, preserving the original gettext domains without
-overwriting a C++ Cutefish installation.
+overwriting a C++ Cutefish installation. The pinned Dock's Framework files
+feature uses Toolkit's native-locale adapter; its package explicitly links
+`icuuc`, the direct resource API library omitted by Arch's `icu-i18n.pc`
+public link flags. Panel does not enable that feature.
 
 Local entry point (from repository root, fresh disposable Arch container):
 

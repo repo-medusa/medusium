@@ -5,8 +5,13 @@ compositor commit named by `source-revision`. The preview builder retrieves
 that recipe from Git, verifies the commit, and changes only build-host details: it declares `rustup` and selects the
 exact upstream-validated Rust 1.101.0 toolchain (rather than enabling Arch
 Extra-Testing), and disables stripping/debug splitting, which would otherwise
-invalidate the source package's verified payload hashes. No source or runtime
-package metadata is replaced.
+invalidate the source package's verified payload hashes. On Arch ICU4C 78,
+`icu-i18n.pc` exposes only `-licui18n` and marks `icu-uc` private, while the
+pinned Toolkit locale adapter directly calls resource functions in `icuuc`.
+The package recipe explicitly links `-l dylib=icuuc` during build and check.
+This is a build-host adaptation; a future Toolkit revision should probe
+`icu-uc` itself and the package adaptation can then be removed. No upstream
+source tree or runtime package metadata is replaced.
 
 Run from this repository's root in a disposable Arch build container:
 

@@ -48,6 +48,11 @@ _rust_environment() {
     # The pinned Toolkit supports this compile-time locale prefix. Keep
     # original gettext domains, without replacing existing Cutefish catalogs.
     export LAWN_LOCALE_DIR="/usr/share/$pkgname/locale"
+    # Dock's pinned Framework files feature enables native-locale. As in
+    # compositor, Arch icu-i18n.pc does not export the direct icuuc link.
+    if [[ $LAWN_COMPONENT == dock ]]; then
+        export RUSTFLAGS="${RUSTFLAGS:-} -l dylib=icuuc"
+    fi
 }
 prepare() {
     [[ $(git -C "$srcdir/$pkgname" rev-parse HEAD) == "$_commit" ]]

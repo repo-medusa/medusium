@@ -16,6 +16,7 @@ pacman -Syu --needed --noconfirm \
     noto-fonts noto-fonts-cjk noto-fonts-emoji wayland-utils xorg-xkbcomp xkeyboard-config
 pkg-config --atleast-version=1.23 wayland-server
 pkg-config --atleast-version=1.23 libinput
+pkg-config --exists icu-uc
 fc-list ':charset=4e2d' family | grep -F 'Noto Sans CJK'
 fc-list ':charset=1f600' family | grep -F 'Noto Color Emoji'
 useradd --create-home --shell /bin/bash builder
@@ -39,7 +40,15 @@ p = Path("/build/recipe/PKGBUILD")
 s = p.read_text()
 old = "\x27rust>=1.101\x27"
 assert s.count(old) == 1, "Unexpected upstream Rust requirement"
-p.write_text(s.replace(old, "\x27rustup\x27"))
+s = s.replace(old, "\x27rustup\x27")
+# ICU4C common resource functions are in icuuc. The pinned Toolkit
+# only probes icu-i18n, whose Arch pc file lists icu-uc privately.
+# Add the actual direct native dependency at final Rust link time in
+# both recipe functions, without editing any upstream source checkout.
+anchor = "  source packaging/build-env.sh\n"
+assert s.count(anchor) == 2, "Unexpected upstream build/check functions"
+s = s.replace(anchor, anchor + "  export RUSTFLAGS=\"${RUSTFLAGS:-} -l dylib=icuuc\"\n")
+p.write_text(s)
 PYRECIPE
     export RUSTUP_HOME=/build/rustup CARGO_HOME=/build/cargo RUSTUP_TOOLCHAIN=1.101.0
     rustup toolchain install 1.101.0 --profile minimal --component rustfmt --no-self-update

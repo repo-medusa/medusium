@@ -12,6 +12,7 @@ pacman -Syu --needed --noconfirm base-devel git rustup pkgconf python clang gett
     glibc libgcc wayland libxkbcommon libxkbcommon-x11 libxcb libx11 fontconfig freetype2 \
     libglvnd vulkan-icd-loader alsa-lib openssl glib2 icu systemd-libs dbus \
     mesa vulkan-swrast libpipewire noto-fonts noto-fonts-cjk noto-fonts-emoji
+if [[ $component == dock ]]; then pkg-config --exists icu-uc; fi
 useradd --create-home --shell /bin/bash builder
 install -d -o builder -g builder /build /build/runtime
 chmod 700 /build/runtime
