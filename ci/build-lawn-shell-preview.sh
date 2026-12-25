@@ -3,8 +3,8 @@
 set -euo pipefail
 [[ $# == 1 && $(id -u) == 0 && -d /out && -z $(find /out -mindepth 1 -print -quit) ]]
 case "$1" in
-    dock) component=dock; commit=02e948b03f2c76af9d9f20fb540777b6cd937a4e; app_id=ru.medusium.lawn.Dock ;;
-    panel) component=panel; commit=20e3454c29f4cf898d69be458eb4b43dba434b70; app_id=ru.medusium.lawn.Panel ;;
+    dock) component=dock; commit=02e948b03f2c76af9d9f20fb540777b6cd937a4e; version="0.1.0.r${commit:0:12}-1"; app_id=ru.medusium.lawn.Dock ;;
+    panel) component=panel; commit=c12a0113af788ab675cce9aaaa064b0280261762; version="0.1.0.r21.${commit:0:12}-1"; app_id=ru.medusium.lawn.Panel ;;
     *) exit 2 ;;
 esac
 name="lawn-$component"
@@ -12,7 +12,12 @@ pacman -Syu --needed --noconfirm base-devel git rustup pkgconf python clang gett
     glibc libgcc wayland libxkbcommon libxkbcommon-x11 libxcb libx11 fontconfig freetype2 \
     libglvnd vulkan-icd-loader alsa-lib openssl glib2 icu systemd-libs dbus \
     mesa vulkan-swrast libpipewire noto-fonts noto-fonts-cjk noto-fonts-emoji
-if [[ $component == dock ]]; then pkg-config --exists icu-uc; fi
+pkg-config --exists icu-uc
+if [[ $component == panel ]]; then
+    [[ $commit =~ ^[0-9a-f]{40}$ ]]
+    [[ $(vercmp "$version" '0.1.0.r20e3454c29f4-1') == 1 ]]
+    pacman -S --needed --noconfirm patch curl
+fi
 useradd --create-home --shell /bin/bash builder
 install -d -o builder -g builder /build /build/runtime
 chmod 700 /build/runtime
@@ -31,11 +36,11 @@ runuser -u builder -- bash -ec '
 mapfile -t pkgs < <(find /build -maxdepth 1 -type f -name "$name-*.pkg.tar.zst")
 [[ ${#pkgs[@]} == 1 ]]
 pkg=${pkgs[0]}
-[[ $(basename "$pkg") == "$name-0.1.0.r${commit:0:12}-1-x86_64.pkg.tar.zst" ]]
+[[ $(basename "$pkg") == "$name-$version-x86_64.pkg.tar.zst" ]]
 mkdir /unpacked
 bsdtar -xf "$pkg" -C /unpacked
 grep -qx "pkgname = $name" /unpacked/.PKGINFO
-grep -qx "pkgver = 0.1.0.r${commit:0:12}-1" /unpacked/.PKGINFO
+grep -qx "pkgver = $version" /unpacked/.PKGINFO
 grep -qx 'arch = x86_64' /unpacked/.PKGINFO
 binary="/unpacked/usr/bin/$name"
 test -f "$binary" && test -x "$binary" && test ! -u "$binary" && test ! -g "$binary"
@@ -53,6 +58,19 @@ ldd "$binary" | tee /build/shared-libraries.txt
 # entry points. This does not establish live Wayland shell interoperability.
 [[ $(runuser -u builder -- "$binary" --version) == "$app_id 0.1.0" ]]
 if [[ $component == panel ]]; then
+    receipts="/unpacked/usr/share/$name/native-deps.tsv"
+    grep -Fxq $'gpui-fast-linux\t0.1.24\t6cc51a31e5e6ced7a24010af692016d99c3748c5aaa00873e6f9179dd94e24ec' "$receipts"
+    [[ $(wc -l < "$receipts") == 4 ]]
+    for key in gpui-patch-sha256 cargo-lock-sha256 artwork-manifest-sha256; do
+        grep -Eq "^${key}"$'\t''[0-9a-f]{64}$' "$receipts"
+    done
+    notices="/unpacked/usr/share/licenses/$name"
+    for notice in LICENSES/Cutefish-BSD-3-Clause.txt lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt artwork/NOTICE.md artwork/LICENSE.cutefish artwork/LICENSE.paper-CC-BY-SA-4.0 artwork/source-manifest.tsv gpui-fast-linux/LICENSE; do
+        test -s "$notices/$notice"
+    done
+    [[ $(sha256sum "$notices/artwork/source-manifest.tsv" | cut -d ' ' -f1) == $(awk -F'\t' '$1=="artwork-manifest-sha256" {print $2}' "$receipts") ]]
+    grep -qx 'license = Apache-2.0' /unpacked/.PKGINFO
+    grep -qx 'license = CC-BY-SA-4.0' /unpacked/.PKGINFO
     test -n "$(runuser -u builder -- "$binary" --clock)"
 else
     runuser -u builder -- "$binary" --list

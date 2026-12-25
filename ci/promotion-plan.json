@@ -29,6 +29,36 @@
       "artifact": "lawn-dock-preview-x86_64"
     },
     "lawn-panel": {
+      "version": "0.1.0.r21.c12a0113af78-1",
+      "source": "c12a0113af788ab675cce9aaaa064b0280261762",
+      "toolkit": "05facb22b33c24c1bb4f5f166d25b420b448a989",
+      "framework": "874c104ccbfc2cdab816f8f2e1f47320b2c952ab",
+      "workflow": ".github/workflows/build-lawn-shell-preview.yml",
+      "job": "arch-preview (panel)",
+      "build_head": "MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED",
+      "artifact": "lawn-panel-preview-x86_64",
+      "native": {
+        "gpui_archive_sha256": "6cc51a31e5e6ced7a24010af692016d99c3748c5aaa00873e6f9179dd94e24ec",
+        "gpui_patch_sha256": "53216b626597c38a37a87cc5dc8f99a2a32a135f262dc0dfd6deb54da746ae05",
+        "cargo_lock_sha256": "1442c4be2182e6356881d287f03be3d50b22f8f54152f3dfd422169e9dc94861",
+        "artwork_manifest_sha256": "e3d24e2a2169e23e33bb834598f8bf33aacc84ee6ab050c98d1af0db60b07ea4",
+        "notices": {
+          "lawn-panel/LICENSE": "ce60dfb19ff459b1ba074271397d9e33afd909414af613c755b54aec69d58ba2",
+          "lawn-toolkit/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "lawn-framework/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "gpui-fast-linux/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+          "LICENSES/Cutefish-BSD-3-Clause.txt": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "artwork/NOTICE.md": "7a72720895c6598896c7a156fb78a60fd4be1933153ac9cbe7d15aa41126deb1",
+          "artwork/LICENSE.cutefish": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "artwork/LICENSE.paper-CC-BY-SA-4.0": "7a8af68d18de818e54697230278c0ade42e6bac15d4116ef9560f74176431118",
+          "artwork/source-manifest.tsv": "e3d24e2a2169e23e33bb834598f8bf33aacc84ee6ab050c98d1af0db60b07ea4",
+          "lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt": "368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b"
+        }
+      }
+    }
+  },
+  "panel_upgrade": {
+    "previous": {
       "version": "0.1.0.r20e3454c29f4-1",
       "source": "20e3454c29f4cf898d69be458eb4b43dba434b70",
       "toolkit": "05facb22b33c24c1bb4f5f166d25b420b448a989",
@@ -37,6 +67,12 @@
       "job": "arch-preview (panel)",
       "build_head": "b81fa30ac45268ae3ef4f42914fe47317c400210",
       "artifact": "lawn-panel-preview-x86_64"
-    }
+    },
+    "base_db_sha256": "a439781b0a005c6e2694dae7d7cf5f7f6e3da088a704589623a0a54ddd5e15bc",
+    "base_files_sha256": "f52285d3dc6e0e5f1131a0e41388a98406ebdb8214d389349cc42f0252e5590f",
+    "base_provenance_sha256": "8c899cfe60349192d09a0865dff70a02c0241a8ebe9144986cc515c9f25ced98",
+    "base_provenance_signature_sha256": "fea99431eff70403cc41f7b53122df2e39c1bf8150cd96025fef0c2f25c37e85",
+    "archive_sha256": "ac2db97b8ecb3a4a1c14e22cbc2665459abd9a79ecc08f1ba7139db01c90adfe",
+    "archive_signature_sha256": "ffbb808d5cb3b12c7fab0aeedc314733b7ce483cbb036ebba6b0b139da335b9f"
   }
 }

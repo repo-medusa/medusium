@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -30,21 +31,41 @@ def sign(home, fingerprint, file):
     gpg(home, "--local-user", fingerprint+"!", "--detach-sign", str(file))
 
 
-def make_package(path, name):
+def make_package(path, name, mutate=None):
     with tempfile.TemporaryDirectory() as tmp:
         tar = Path(tmp)/"pkg.tar"
         info = (f"pkgname = {name}\npkgbase = {name}\npkgver = {p.PACKAGES[name]['version']}\n"
                 "pkgdesc = fixture\nurl = https://example.invalid\nbuilddate = 1\npackager = Fixture\n"
                 "size = 16\narch = x86_64\nlicense = MIT\n").encode()
         payload = {".PKGINFO": info, f"usr/bin/{name}": b"synthetic only\n"}
+        modes, types = {}, {}
         meta = p.PACKAGES[name]
+        if "native" in meta:
+            payload[".PKGINFO"] += b"license = BSD-3-Clause\nlicense = Apache-2.0\nlicense = CC-BY-SA-4.0\n"
+            payload[".PKGINFO"] += "".join(f"depend = {d}\n" for d in sorted(p.PANEL_RUNTIME_DEPENDS)).encode()
+            # Data-only fake ELF header; the fixture never executes the program.
+            payload[p.PANEL_EXECUTABLE] = b"\x7fELF\x02\x01\x01" + bytes(9) + struct.pack(
+                "<HHIQQQIHHHHHH", 3, 62, 1, 0x1000, 64, 0, 0, 64, 56, 1, 0, 0, 0) + bytes(56)
+            modes[p.PANEL_EXECUTABLE] = 0o755
+            payload.update(p.panel_receipts(meta))
+            for notice in p.PANEL_NOTICES:
+                payload[p.PANEL_NOTICE_PREFIX + notice] = b"synthetic notice\n"
+            for file in p.panel_payload_files() - payload.keys():
+                payload[file] = b"synthetic payload\n"
         if "framework" in meta:
             tsv = f"{name}\t{meta['source']}\nlawn-toolkit\t{meta['toolkit']}\nlawn-framework\t{meta['framework']}\n"
             payload[f"usr/share/{name}/source-revisions.tsv"] = tsv.encode()
+        if mutate:
+            mutate(payload, modes, types)
         with tarfile.open(tar, "w") as a:
             for filename, data in payload.items():
                 member = tarfile.TarInfo(filename)
                 member.size = len(data)
+                member.mode = modes.get(filename, 0o644)
+                if filename in types:
+                    member.type = types[filename]
+                    member.linkname = "etc/forged-target"
+                    member.size = 0
                 a.addfile(member, io.BytesIO(data))
         subprocess.run(["zstd", "-q", str(tar), "-o", str(path)], check=True)
 
@@ -153,7 +174,161 @@ def test_automatic_selection():
     print("Automatic event test: current main admitted; stale, PR, fork, failed, unknown workflow rejected.")
 
 
+def test_panel_upgrade(approved, support_original):
+    """Real repo-add/vercmp with an isolated replacement feed and test key.
+    Fixture metadata deliberately differs from the live migration pin.
+    """
+    p.HERE = support_original
+    with tempfile.TemporaryDirectory(prefix="medusium-panel-upgrade-") as tmp:
+        root = Path(tmp)
+        prep = root / "input"
+        prep.mkdir()
+        base = prep / "base"
+        support = root / "support" / "ci"
+        support.mkdir(parents=True)
+        shutil.copyfile(p.HERE / "index.html", support / "index.html")
+        shutil.copyfile(p.HERE.parent / "install.sh", support.parent / "install.sh")
+        old_meta = copy.deepcopy(approved["previous"])
+        p.LAWN["lawn-panel"] = p.PACKAGES["lawn-panel"] = old_meta
+        home, fingerprint = make_signed_base(base, support, root)
+        p.HERE = support
+        repo = base / "x86_64"
+        old_fixture = root / "old-candidates"
+        prior = {}
+        for name in p.LAWN:
+            info = make_candidate(old_fixture, name)
+            prior[name] = info
+            folder = old_fixture / "incoming" / name
+            archive = repo / p.filename(name)
+            shutil.copyfile(folder / archive.name, archive)
+            sign(home, fingerprint, archive)
+            for f in info["evidence"]:
+                p.copy(folder / f, repo / "provenance" / name / f)
+        repo_add(repo, *[p.filename(name) for name in p.LAWN])
+        alias_and_sign(repo, home, fingerprint)
+        old_manifest = repo / "lawn-provenance.json"
+        old_manifest.write_text(json.dumps({"qualification": "experimental", "packages": prior}, sort_keys=True))
+        sign(home, fingerprint, old_manifest)
+        old_catalog = p.PACKAGES.copy()
+        (repo / "SHA256SUMS").write_text("".join(f"{p.sha(repo / p.filename(n))}  {p.filename(n)}\n" for n in sorted(old_catalog)))
+        old_archive = repo / p.filename("lawn-panel")
+        record = {"previous": old_meta, "base_db_sha256": p.sha(repo / "medusium.db"),
+                  "base_files_sha256": p.sha(repo / "medusium.files"),
+                  "base_provenance_sha256": p.sha(old_manifest),
+                  "base_provenance_signature_sha256": p.sha(Path(str(old_manifest) + ".sig")),
+                  "archive_sha256": p.sha(old_archive),
+                  "archive_signature_sha256": p.sha(Path(str(old_archive) + ".sig"))}
+        p.PLAN["panel_upgrade"] = record
+        new_meta = {**old_meta, "source": "a" * 40, "version": "0.1.0.r21.aaaaaaaaaaaa-1",
+                    "native": {"gpui_archive_sha256": "1" * 64, "gpui_patch_sha256": "2" * 64,
+                               "cargo_lock_sha256": "3" * 64,
+                               "artwork_manifest_sha256": hashlib.sha256(b"synthetic notice\n").hexdigest(),
+                               "notices": {file: hashlib.sha256(b"synthetic notice\n").hexdigest() for file in p.PANEL_NOTICES}}}
+        p.LAWN["lawn-panel"] = p.PACKAGES["lawn-panel"] = new_meta
+        p.validate_panel_transition()
+        with patch.dict(new_meta, {"version": "0.1.0.r19.aaaaaaaaaaaa-1"}):
+            rejects(p.validate_panel_transition, "rollback version")
+        with patch.dict(new_meta, {"version": old_meta["version"]}):
+            rejects(p.validate_panel_transition, "same version replacement")
+        with patch.dict(new_meta, {"source": old_meta["source"]}):
+            rejects(p.validate_panel_transition, "replayed source")
+        digest = record["base_db_sha256"]
+        old, oldfiles, signed_prior = p.verify_base(base, digest)
+        assert set(old) == set(p.PACKAGES) and signed_prior == prior
+        with patch.dict(record, {"base_db_sha256": "0" * 64}):
+            rejects(lambda: p.verify_base(base, digest), "wrong previous feed")
+        manifest_before = old_manifest.read_bytes()
+        sig_before = Path(str(old_manifest) + ".sig").read_bytes()
+        changed = json.loads(manifest_before)
+        changed["unapproved_change"] = True
+        old_manifest.write_text(json.dumps(changed))
+        sign(home, fingerprint, old_manifest)
+        rejects(lambda: p.verify_base(base, digest), "changed old provenance even if signed")
+        old_manifest.write_bytes(manifest_before)
+        Path(str(old_manifest) + ".sig").write_bytes(sig_before)
+
+        # Independently malformed unsigned packages cannot reach the signer
+        # despite valid source/receipt/version strings.
+        malformed = root / "malformed"
+        malformed.mkdir()
+        def negative(label, change):
+            path = malformed / p.filename("lawn-panel")
+            make_package(path, "lawn-panel", change)
+            rejects(lambda: p.verify_package(path, "lawn-panel"), label)
+            path.unlink()
+        negative("missing Panel executable", lambda f, m, t: f.pop(p.PANEL_EXECUTABLE))
+        negative("unexpected etc file", lambda f, m, t: f.update({"etc/review-fixture": b"not allowed"}))
+        negative("setuid Panel file", lambda f, m, t: m.update({p.PANEL_EXECUTABLE: 0o4755}))
+        negative("symlink executable", lambda f, m, t: t.update({p.PANEL_EXECUTABLE: tarfile.SYMTYPE}))
+        negative("non-ELF executable", lambda f, m, t: f.update({p.PANEL_EXECUTABLE: b"invalid executable"}))
+        negative("changed dependency", lambda f, m, t: f.update({".PKGINFO": f[".PKGINFO"].replace(b"depend = libpipewire\n", b"depend = unknown\n")}))
+        negative("missing license metadata", lambda f, m, t: f.update({".PKGINFO": f[".PKGINFO"].replace(b"license = MIT\n", b"")}))
+        negative("package replacement", lambda f, m, t: f.update({".PKGINFO": f[".PKGINFO"] + b"replaces = lawn-dock\n"}))
+        negative("changed installed notice", lambda f, m, t: f.update({p.PANEL_NOTICE_PREFIX + "artwork/NOTICE.md": b"changed attribution"}))
+        negative("missing compiled locale", lambda f, m, t: f.pop("usr/share/lawn-panel/locale/ru/LC_MESSAGES/cutefish-framework.mo"))
+        selected = {"lawn-panel": make_candidate(prep, "lawn-panel")}
+        selection = {"base_db_sha256": digest, "selected": selected}
+        (prep / "selection.json").write_text(json.dumps(selection))
+        with patch.dict(selected, {"lawn-dock": prior["lawn-dock"]}):
+            (prep / "selection.json").write_text(json.dumps(selection))
+            rejects(lambda: p.prepared(prep), "unrelated package replacement")
+        (prep / "selection.json").write_text(json.dumps(selection))
+        site = root / "site"
+        args = type("Args", (), {"input": str(prep), "site": str(site)})()
+        os.environ["GITHUB_SHA"] = "a" * 40
+        p.stage(args)
+        result = site / "x86_64"
+        new_archive = result / p.filename("lawn-panel")
+        assert p.sha(result / old_archive.name) == record["archive_sha256"]
+        assert p.sha(result / (old_archive.name + ".sig")) == record["archive_signature_sha256"]
+        retired = result / p.retired_panel_prefix() / "lawn-provenance.json"
+        assert retired.read_bytes() == manifest_before
+        sign(home, fingerprint, new_archive)
+        repo_add(result, new_archive.name)
+        alias_and_sign(result, home, fingerprint)
+        sign(home, fingerprint, result / "lawn-provenance.json")
+        for alias in ("medusium.db", "medusium.files"):
+            shutil.copyfile(result / (alias + ".sig"), result / (alias + ".tar.gz.sig"))
+        p.verify_final(args)
+        current = p.entries(result / "medusium.db")
+        for name in old:
+            if name != "lawn-panel":
+                assert current[name] == old[name]
+            previous_archive = p.filename(name, old_catalog)
+            for f in (previous_archive, previous_archive + ".sig"):
+                assert p.sha(result/f) == p.sha(repo/f)
+        assert p.parse_desc(current["lawn-panel"]["desc"])["%VERSION%"] == [new_meta["version"]]
+        after_digest = p.sha(result / "medusium.db")
+        p.verify_base(site, after_digest)
+        retired.write_bytes(b"altered historical manifest")
+        rejects(lambda: p.verify_final(args), "changed retained old provenance")
+        retired.write_bytes(manifest_before)
+
+        def fixture_fetch(relative, dest):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(site / relative, dest)
+        duplicate = type("Args", (), {"input": str(root / "automatic-duplicate"), "base_db_sha256": "",
+            "automatic_run_id": "42", "automatic_head": "a" * 40, "dock_run_id": "", "panel_run_id": "",
+            "compositor_run_id": ""})()
+        with patch.object(p, "automatic_selection", return_value={"lawn-panel": "42"}), \
+             patch.object(p, "fetch", side_effect=fixture_fetch), \
+             patch.object(p, "emit_admission") as output, \
+             patch.object(p, "download_artifact", side_effect=AssertionError("unexpected redownload")):
+            p.prepare(duplicate)
+            output.assert_called_once_with(False)
+        manual = type("Args", (), {"input": str(root / "manual-duplicate"), "base_db_sha256": after_digest,
+            "automatic_run_id": "", "automatic_head": "", "dock_run_id": "", "panel_run_id": "42",
+            "compositor_run_id": ""})()
+        with patch.object(p, "fetch", side_effect=fixture_fetch):
+            rejects(lambda: p.prepare(manual), "same-version manual replay")
+        print("Panel upgrade fixture: strict real vercmp, signed old feed, archive/history preservation, unrelated metadata, rollback, replay and tamper rejection passed.")
+
+
 def main():
+    # Existing additive fixtures still run unchanged. Dedicated migration
+    # fixture below supplies its own exact pre-upgrade feed and signatures.
+    approved = p.PLAN.pop("panel_upgrade", None)
+    support_original = p.HERE
     test_automatic_selection()
     published = len(sys.argv)==3 and sys.argv[1]=="--published-fixture"
     require_args = published or len(sys.argv)==1
@@ -265,6 +440,8 @@ def main():
             print("Promotion fixture: real repo-add, signing, retained feed and automatic duplicate no-op passed.")
         else:
             print("Promotion fixture: live base signatures, admission, immutable ZIP and retained staging passed.")
+    if approved and not published:
+        test_panel_upgrade(approved, support_original)
 
 
 if __name__ == "__main__":

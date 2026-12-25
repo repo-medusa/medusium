@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Promote only reviewed Arch build artifacts. No build or GitHub API read
 has access to the signing secret; the signer revalidates the received input.
-Never replace/remove any existing signed package in this first-release lane.
+Never overwrite or remove an existing signed archive. A single explicitly
+pinned Panel version transition may replace only its active database entry.
 """
 import argparse
 import hashlib
@@ -10,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import tarfile
 import tempfile
@@ -46,12 +48,62 @@ def exact_text(path, expected):
             f"Unexpected metadata: {path}")
 
 
-def filename(name):
-    return f"{name}-{PACKAGES[name]['version']}-x86_64.pkg.tar.zst"
+def filename(name, catalog=None):
+    return f"{name}-{(PACKAGES if catalog is None else catalog)[name]['version']}-x86_64.pkg.tar.zst"
 
 
-def directory(name):
-    return f"{name}-{PACKAGES[name]['version']}"
+def directory(name, catalog=None):
+    return f"{name}-{(PACKAGES if catalog is None else catalog)[name]['version']}"
+
+
+def panel_upgrade():
+    return PLAN.get("panel_upgrade")
+
+
+def base_catalog(digest):
+    """Only the exact signed pre-upgrade feed may use the previous version.
+    All other bases and all final feeds use the current plan; no wildcard versions.
+    """
+    upgrade = panel_upgrade()
+    if upgrade and digest == upgrade["base_db_sha256"]:
+        return {**PACKAGES, "lawn-panel": upgrade["previous"]}
+    return PACKAGES
+
+
+def upgrading_panel(digest):
+    upgrade = panel_upgrade()
+    return bool(upgrade and digest == upgrade["base_db_sha256"])
+
+
+def validate_panel_transition():
+    upgrade = panel_upgrade()
+    require(upgrade is not None, "No approved Panel upgrade")
+    old, new = upgrade["previous"], LAWN["lawn-panel"]
+    require(re.fullmatch(r"[0-9a-f]{40}", new["source"]) and new["source"] != old["source"],
+            "A distinct tested Panel source commit must be pinned")
+    require(re.fullmatch(r"0\.1\.0\.r[0-9]+\.[0-9a-f]{12}-[1-9][0-9]*", new["version"])
+            and new["version"].rsplit(".", 1)[-1].split("-")[0] == new["source"][:12],
+            "Panel version must bind the approved source and monotone release sequence")
+    # Arch's actual comparator, not lexical Git-hash order. This worker already
+    # uses the same Arch image's repo-add; no extra permissions or live services.
+    require(command("docker", "run", "--rm", "--network", "none", "archlinux:base",
+                    "vercmp", new["version"], old["version"]).strip() == "1",
+            "Approved Panel version must strictly exceed the previous version")
+
+
+def retired_panel_record():
+    upgrade = panel_upgrade()
+    old = upgrade["previous"]
+    return {"version": old["version"], "source": old["source"],
+            "filename": filename("lawn-panel", {"lawn-panel": old}),
+            "sha256": upgrade["archive_sha256"],
+            "signature_sha256": upgrade["archive_signature_sha256"],
+            "provenance_sha256": upgrade["base_provenance_sha256"],
+            "provenance_signature_sha256": upgrade["base_provenance_signature_sha256"]}
+
+
+def retired_panel_prefix():
+    return Path("provenance-retired") / "lawn-panel" / panel_upgrade()["previous"]["version"]
 
 
 def copy(path, dest):
@@ -131,8 +183,9 @@ def parse_desc(data):
     return result
 
 
-def entries(path, is_files=False):
+def entries(path, is_files=False, catalog=None):
     """Read only metadata bytes, never extract attacker-controlled paths."""
+    catalog = PACKAGES if catalog is None else catalog
     result = {}
     seen = set()
     with tarfile.open(path, "r:gz") as archive:
@@ -143,7 +196,7 @@ def entries(path, is_files=False):
             parts = normalized.split("/")
             require(len(parts) in (1, 2) and all(p not in ("", ".", "..") for p in parts),
                     "Invalid DB member")
-            name = next((n for n in PACKAGES if directory(n) == parts[0]), None)
+            name = next((n for n in catalog if directory(n, catalog) == parts[0]), None)
             require(name is not None, f"Unexpected repo package directory {parts[0]}")
             if member.isdir():
                 require(len(parts) == 1, "Unexpected DB directory")
@@ -156,8 +209,8 @@ def entries(path, is_files=False):
     for name, files in result.items():
         require("desc" in files and (not is_files or "files" in files), "Incomplete DB entry")
         desc = parse_desc(files["desc"])
-        for k, v in {"%NAME%": name, "%VERSION%": PACKAGES[name]["version"],
-                     "%ARCH%": "x86_64", "%FILENAME%": filename(name)}.items():
+        for k, v in {"%NAME%": name, "%VERSION%": catalog[name]["version"],
+                     "%ARCH%": "x86_64", "%FILENAME%": filename(name, catalog)}.items():
             require(desc.get(k) == [v], f"Unexpected {k} for {name}")
         require(len(desc.get("%SHA256SUM%", [])) == 1 and
                 HEX.fullmatch(desc["%SHA256SUM%"][0]), "Missing archive checksum")
@@ -165,35 +218,133 @@ def entries(path, is_files=False):
     return result
 
 
-def db_pair(repo, verifier):
+def db_pair(repo, verifier, catalog=None):
     for name in ("medusium.db", "medusium.files"):
         verifier.verify(repo / name)
-    db = entries(repo / "medusium.db")
-    files = entries(repo / "medusium.files", True)
+    db = entries(repo / "medusium.db", catalog=catalog)
+    files = entries(repo / "medusium.files", True, catalog)
     require(db.keys() == files.keys(), "Database/file index mismatch")
     for name in db:
         require(db[name]["desc"] == files[name]["desc"], "Database/file metadata mismatch")
     return db, files
 
 
-def verify_package(path, name):
-    require(path.name == filename(name), "Unexpected package filename")
+def verify_package(path, name, catalog=None):
+    catalog = PACKAGES if catalog is None else catalog
+    require(path.name == filename(name, catalog), "Unexpected package filename")
     info = command("tar", "--zstd", "-xOf", str(path), ".PKGINFO")
-    for key, val in {"pkgname": name, "pkgver": PACKAGES[name]["version"], "arch": "x86_64"}.items():
+    for key, val in {"pkgname": name, "pkgver": catalog[name]["version"], "arch": "x86_64"}.items():
         require(re.findall(rf"^{key} = (.*)$", info, re.M) == [val], f"Unexpected {key} in {path}")
     listing = command("tar", "--zstd", "-tf", str(path)).splitlines()
     require(len(listing) == len(set(listing)), "Duplicate tar members")
     for item in listing:
         require(not item.startswith("/") and ".." not in item.split("/"), "Unsafe tar path")
+    native = catalog[name].get("native")
+    if native:
+        require(name == "lawn-panel", "Unexpected native receipt owner")
+        verify_native_panel(path, info, catalog[name])
 
 
-def verify_repo_packages(repo, db, verifier):
+PANEL_RUNTIME_DEPENDS = frozenset("glibc libgcc wayland libxkbcommon libxkbcommon-x11 libxcb libx11 "
+    "fontconfig freetype2 libglvnd vulkan-icd-loader alsa-lib openssl glib2 icu systemd-libs dbus libpipewire".split())
+PANEL_LOCALES = "ar cs de es fi fr hu id it ja ko ms nl pl pt_BR ru sv tr uk vi zh_CN zh_HK zh_TW".split()
+PANEL_NOTICES = frozenset({"lawn-panel/LICENSE", "lawn-toolkit/LICENSE", "lawn-framework/LICENSE", "lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt",
+    "LICENSES/Cutefish-BSD-3-Clause.txt", "artwork/NOTICE.md", "artwork/LICENSE.cutefish",
+    "artwork/LICENSE.paper-CC-BY-SA-4.0", "artwork/source-manifest.tsv", "gpui-fast-linux/LICENSE"})
+PANEL_NOTICE_PREFIX = "usr/share/licenses/lawn-panel/"
+PANEL_EXECUTABLE = "usr/bin/lawn-panel"
+PANEL_NATIVE_RECEIPT = "usr/share/lawn-panel/native-deps.tsv"
+PANEL_SOURCE_RECEIPT = "usr/share/lawn-panel/source-revisions.tsv"
+
+
+def panel_receipts(meta):
+    native = meta["native"]
+    required = {"gpui_archive_sha256", "gpui_patch_sha256", "cargo_lock_sha256", "artwork_manifest_sha256"}
+    require(set(native) == required | {"notices"} and all(HEX.fullmatch(native[k]) for k in required),
+            "Incomplete pinned native Panel metadata")
+    require(set(native["notices"]) == PANEL_NOTICES and all(HEX.fullmatch(v) for v in native["notices"].values())
+            and native["notices"]["artwork/source-manifest.tsv"] == native["artwork_manifest_sha256"],
+            "Incomplete or inconsistent pinned Panel notice metadata")
+    return {PANEL_NATIVE_RECEIPT: (f"gpui-fast-linux\t0.1.24\t{native['gpui_archive_sha256']}\n"
+                f"gpui-patch-sha256\t{native['gpui_patch_sha256']}\n"
+                f"cargo-lock-sha256\t{native['cargo_lock_sha256']}\n"
+                f"artwork-manifest-sha256\t{native['artwork_manifest_sha256']}\n").encode(),
+            PANEL_SOURCE_RECEIPT: (f"lawn-panel\t{meta['source']}\nlawn-toolkit\t{meta['toolkit']}\n"
+                f"lawn-framework\t{meta['framework']}\n").encode()}
+
+
+def panel_payload_files():
+    catalogs = {f"usr/share/lawn-panel/locale/{lang}/LC_MESSAGES/cutefish-{domain}.mo"
+                for lang in PANEL_LOCALES for domain in ("toolkit", "framework")}
+    return ({".PKGINFO", ".BUILDINFO", ".MTREE", PANEL_EXECUTABLE, PANEL_NATIVE_RECEIPT, PANEL_SOURCE_RECEIPT}
+            | catalogs | {PANEL_NOTICE_PREFIX + n for n in PANEL_NOTICES})
+
+
+def verify_panel_elf(header, size):
+    # Never execute or load the artifact on the signing worker. A complete
+    # ELF64 x86-64 executable header and in-file program header table are
+    # independent structural checks; the unsigned worker ran the CLI/link smoke.
+    require(len(header) == 64 and header[:7] == b"\x7fELF\x02\x01\x01", "Panel binary is not ELF64 little endian")
+    kind, machine, version, entry, phoff, _, _, ehsize, phentsize, phnum, *_ = struct.unpack("<HHIQQQIHHHHHH", header[16:])
+    require(kind in (2, 3) and machine == 62 and version == 1 and entry != 0 and ehsize == 64
+            and phentsize == 56 and phnum > 0 and phoff >= 64 and phoff + phentsize * phnum <= size,
+            "Invalid Panel x86-64 executable header")
+
+
+def verify_native_panel(path, info, meta):
+    def exact_fields(key, expected):
+        actual = re.findall(rf"^{key} = (.*)$", info, re.M)
+        require(len(actual) == len(expected) and set(actual) == expected, f"Unexpected Panel {key} metadata")
+    exact_fields("depend", PANEL_RUNTIME_DEPENDS)
+    exact_fields("license", {"MIT", "BSD-3-Clause", "Apache-2.0", "CC-BY-SA-4.0"})
+    for key in ("replaces", "conflict", "provides", "backup", "install"):
+        require(not re.search(rf"^{key} =", info, re.M), f"Unexpected Panel {key} metadata")
+    receipts = panel_receipts(meta)
+    regular = panel_payload_files()
+    directories = {str(parent) for file in regular for parent in Path(file).parents if str(parent) != "."}
+    seen, files, total = set(), set(), 0
+    # Stream the archive's headers and exact small receipts/notices without
+    # extracting paths, following symlinks, or executing the supplied program.
+    # Arch makepkg installs/fakeroots this payload as root with 755 directories,
+    # 644 data and one 755 binary; no special files or PAX attributes expected.
+    with subprocess.Popen(["zstd", "-dc", "--", str(path)], stdout=subprocess.PIPE) as process:
+        with tarfile.open(fileobj=process.stdout, mode="r|", ignore_zeros=True) as archive:
+            for member in archive:
+                name = member.name.rstrip("/")
+                require(name not in seen and member.uid == member.gid == 0 and not member.pax_headers,
+                        "Duplicate, non-root-owned or extended Panel payload entry")
+                seen.add(name)
+                if member.isdir():
+                    require(name in directories and member.mode == 0o755, "Unexpected Panel directory or mode")
+                    continue
+                require(member.type in (tarfile.REGTYPE, tarfile.AREGTYPE) and name in regular,
+                        "Unexpected Panel file or non-regular payload entry")
+                require(member.mode == (0o755 if name == PANEL_EXECUTABLE else 0o644), "Unexpected Panel file mode")
+                total += member.size
+                require(member.size > 0 and total < 256 * 1024**2, "Empty or excessive Panel payload")
+                files.add(name)
+                if name == PANEL_EXECUTABLE:
+                    verify_panel_elf(archive.extractfile(member).read(64), member.size)
+                elif name in receipts:
+                    expected = receipts[name]
+                    require(member.size == len(expected) and archive.extractfile(member).read() == expected,
+                            "Panel compiled source/native receipt mismatch")
+                elif name.startswith(PANEL_NOTICE_PREFIX):
+                    require(member.size < 4 * 1024**2, "Excessive Panel notice")
+                    expected = meta["native"]["notices"][name.removeprefix(PANEL_NOTICE_PREFIX)]
+                    require(hashlib.sha256(archive.extractfile(member).read()).hexdigest() == expected,
+                            "Altered Panel license or artwork notice")
+        require(process.wait() == 0, "Invalid Panel compressed payload")
+    require(files == regular, "Incomplete native Panel payload")
+
+
+def verify_repo_packages(repo, db, verifier, catalog=None):
     for name, metadata in db.items():
-        pkg = repo / filename(name)
+        pkg = repo / filename(name, catalog)
         digest = parse_desc(metadata["desc"])["%SHA256SUM%"][0]
         check_sha(pkg, digest)
         verifier.verify(pkg)
-        verify_package(pkg, name)
+        verify_package(pkg, name, catalog)
         if name == "bundle-portal":
             check_sha(pkg, PLAN["bundle"]["sha256"])
             check_sha(Path(str(pkg) + ".sig"), PLAN["bundle"]["signature_sha256"])
@@ -207,8 +358,8 @@ def archive_names(meta):
             "QUALIFICATION.txt", "build-packages.txt", "rust-version.txt"}
 
 
-def package_sums(repo, db):
-    expected = {filename(name): parse_desc(meta["desc"])["%SHA256SUM%"][0]
+def package_sums(repo, db, catalog=None):
+    expected = {filename(name, catalog): parse_desc(meta["desc"])["%SHA256SUM%"][0]
                 for name, meta in db.items()}
     actual = {}
     for line in (repo / "SHA256SUMS").read_text().splitlines():
@@ -218,7 +369,8 @@ def package_sums(repo, db):
     require(actual == expected, "Archive checksums differ from signed database")
 
 
-def verify_prior_provenance(repo, db, verifier, obtain=None):
+def verify_prior_provenance(repo, db, verifier, obtain=None, catalog=None):
+    catalog = PACKAGES if catalog is None else catalog
     names = set(db) - {"bundle-portal"}
     if not names:
         require(not (repo / "lawn-provenance.json").exists(), "Unexpected Lawn provenance")
@@ -233,15 +385,54 @@ def verify_prior_provenance(repo, db, verifier, obtain=None):
     for name, info in previous["packages"].items():
         require(info["sha256"] == parse_desc(db[name]["desc"])["%SHA256SUM%"][0],
                 "Prior artifact provenance does not match signed DB")
-        require(info["source"] == LAWN[name]["source"] and info["toolkit"] == LAWN[name]["toolkit"]
-                and info.get("framework") == LAWN[name].get("framework"), "Unexpected prior source")
-        require(set(info["evidence"]) == archive_names(LAWN[name]), "Unexpected provenance files")
+        require(info["source"] == catalog[name]["source"] and info["toolkit"] == catalog[name]["toolkit"]
+                and info.get("framework") == catalog[name].get("framework")
+                and info.get("native") == catalog[name].get("native")
+                and info["filename"] == filename(name, catalog), "Unexpected prior source")
+        require(set(info["evidence"]) == archive_names(catalog[name]), "Unexpected provenance files")
         for file, digest in info["evidence"].items():
             rel = f"provenance/{name}/{file}"
             if obtain:
                 obtain(rel)
             check_sha(repo / rel, digest)
+    upgrade = panel_upgrade()
+    if upgrade and catalog["lawn-panel"]["version"] == LAWN["lawn-panel"]["version"]:
+        require(previous.get("retired_panel") == retired_panel_record(), "Missing or changed retired Panel record")
+        verify_retired_panel(repo, verifier, obtain)
+    else:
+        require("retired_panel" not in previous, "Unexpected retired Panel record")
     return previous["packages"]
+
+
+def verify_retired_panel(repo, verifier, obtain=None):
+    """The old archive retains its original URL and signature. Keep the actual
+    previous signed provenance and evidence as historical, immutable records.
+    """
+    record = retired_panel_record()
+    prefix = retired_panel_prefix()
+    archive = repo / record["filename"]
+    manifest = repo / prefix / "lawn-provenance.json"
+    if obtain:
+        for rel in (Path(record["filename"]), Path(record["filename"] + ".sig"),
+                    prefix / "lawn-provenance.json", prefix / "lawn-provenance.json.sig"):
+            obtain(rel.as_posix())
+    check_sha(archive, record["sha256"])
+    check_sha(Path(str(archive) + ".sig"), record["signature_sha256"])
+    verifier.verify(archive)
+    verify_package(archive, "lawn-panel", {"lawn-panel": panel_upgrade()["previous"]})
+    check_sha(manifest, record["provenance_sha256"])
+    check_sha(Path(str(manifest) + ".sig"), record["provenance_signature_sha256"])
+    verifier.verify(manifest)
+    info = json.loads(manifest.read_text())["packages"]["lawn-panel"]
+    require(info["source"] == record["source"] and info["filename"] == record["filename"]
+            and info["sha256"] == record["sha256"], "Retired Panel provenance mismatch")
+    require(set(info["evidence"]) == archive_names(panel_upgrade()["previous"]),
+            "Unexpected retired evidence files")
+    for name, digest in info["evidence"].items():
+        rel = prefix / name
+        if obtain:
+            obtain(rel.as_posix())
+        check_sha(repo / rel, digest)
 
 
 def verify_base(base, digest, obtain=None):
@@ -249,16 +440,29 @@ def verify_base(base, digest, obtain=None):
     check_sha(base / "install.sh", PLAN["installer_sha256"])
     check_sha(repo / "medusium.db", digest)
     exact_text(repo / "bundle-source.txt", PLAN["bundle"]["source"] + "\n")
+    catalog = base_catalog(digest)
+    upgrade = panel_upgrade()
+    if upgrading_panel(digest):
+        validate_panel_transition()
+        check_sha(repo / "medusium.files", upgrade["base_files_sha256"])
     verifier = Verifier(base / "medusium-key.asc")
     try:
-        db, files = db_pair(repo, verifier)
+        db, files = db_pair(repo, verifier, catalog)
+        if upgrade:
+            require(set(db) == set(PACKAGES), "An upgrade must retain the complete signed feed")
         if obtain:
             for name in db:
-                obtain(filename(name))
-                obtain(filename(name) + ".sig")
-        verify_repo_packages(repo, db, verifier)
-        package_sums(repo, db)
-        prior = verify_prior_provenance(repo, db, verifier, obtain)
+                obtain(filename(name, catalog))
+                obtain(filename(name, catalog) + ".sig")
+        verify_repo_packages(repo, db, verifier, catalog)
+        package_sums(repo, db, catalog)
+        prior = verify_prior_provenance(repo, db, verifier, obtain, catalog)
+        if upgrading_panel(digest):
+            record = retired_panel_record()
+            check_sha(repo / "lawn-provenance.json", record["provenance_sha256"])
+            check_sha(repo / "lawn-provenance.json.sig", record["provenance_signature_sha256"])
+            check_sha(repo / record["filename"], record["sha256"])
+            check_sha(repo / (record["filename"] + ".sig"), record["signature_sha256"])
         return db, files, prior
     finally:
         verifier.close()
@@ -337,6 +541,7 @@ def validate_artifact(folder, name, info, current_head=None):
             "Wrong build identity")
     return {**info, "source": meta["source"], "toolkit": meta["toolkit"],
             **({"framework": meta["framework"]} if "framework" in meta else {}),
+            **({"native": meta["native"]} if "native" in meta else {}),
             "filename": filename(name), "sha256": digest,
             "evidence": {f: sha(folder / f) for f in sorted(evidence)}}
 
@@ -404,7 +609,7 @@ def prepare(args):
                                lambda f: fetch("x86_64/" + f, repo / f))
     selected = {}
     for name, run_id in requested.items():
-        if name in db:
+        if name in db and not (name == "lawn-panel" and upgrading_panel(digest)):
             require(auto_head, f"{name} already in signed feed; never replace a published archive")
             print("Skip already published verified package:", filename(name))
             continue
@@ -436,7 +641,12 @@ def prepared(root):
         require(re.fullmatch(r"[0-9a-f]{40}", auto_head)
                 and auto_head == os.environ["GITHUB_SHA"],
                 "Prepared automatic admission does not match publisher revision")
-    require(new and set(new) <= set(LAWN) and not (set(new) & set(old)), "Unsafe package selection")
+    overlap = set(new) & set(old)
+    require(new and set(new) <= set(LAWN), "Unsafe package selection")
+    if upgrading_panel(selection["base_db_sha256"]):
+        require(set(new) == overlap == {"lawn-panel"}, "Only the exact Panel upgrade is admitted")
+    else:
+        require(not overlap, "Unsafe package replacement or replay")
     require({p.name for p in (root / "incoming").iterdir()} == set(new), "Unexpected candidate set")
     for name, info in new.items():
         fields = ("run_id", "job_id", "artifact_id", "build_head", "artifact", "artifact_digest")
@@ -460,21 +670,29 @@ def stage(args):
         copy(existing / f, repo / f)
     for f in ("medusium.db", "medusium.files"):
         copy(existing / f, repo / (f + ".tar.gz"))
+    catalog = base_catalog(selection["base_db_sha256"])
+    upgrading = upgrading_panel(selection["base_db_sha256"])
     for name in old:
-        for f in (filename(name), filename(name) + ".sig"):
+        for f in (filename(name, catalog), filename(name, catalog) + ".sig"):
             copy(existing / f, repo / f)
     for name, info in prior.items():
         for file in info["evidence"]:
             rel = Path("provenance") / name / file
-            copy(existing / rel, repo / rel)
+            dest = retired_panel_prefix() / file if upgrading and name == "lawn-panel" else rel
+            copy(existing / rel, repo / dest)
+    if upgrading:
+        for file in ("lawn-provenance.json", "lawn-provenance.json.sig"):
+            copy(existing / file, repo / retired_panel_prefix() / file)
     for name, info in selection["selected"].items():
         source = root / "incoming" / name
         copy(source / filename(name), repo / filename(name))
         for file in info["evidence"]:
             copy(source / file, repo / "provenance" / name / file)
     all_info = {**prior, **selection["selected"]}
-    (repo / "lawn-provenance.json").write_text(json.dumps(
-        {"qualification": "experimental", "packages": all_info}, indent=2, sort_keys=True) + "\n")
+    manifest = {"qualification": "experimental", "packages": all_info}
+    if upgrading:
+        manifest["retired_panel"] = retired_panel_record()
+    (repo / "lawn-provenance.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     (site / "revision").write_text(os.environ["GITHUB_SHA"] + "\n")
     # The actual new database is built by repo-add only after package signatures.
     (repo / "SHA256SUMS").write_text("".join(f"{sha(repo/filename(name))}  {filename(name)}\n"
@@ -490,9 +708,14 @@ def verify_final(args):
     try:
         db, files = db_pair(repo, verifier)
         require(set(db) == set(old) | set(selection["selected"]), "Final feed lost or added an unexpected package")
+        catalog = base_catalog(selection["base_db_sha256"])
+        upgrading = upgrading_panel(selection["base_db_sha256"])
         for name in old:
-            require(old[name] == db[name] and oldfiles[name] == files[name], "Existing database entry changed")
-            for f in (filename(name), filename(name) + ".sig"):
+            if not (upgrading and name == "lawn-panel"):
+                require(old[name] == db[name] and oldfiles[name] == files[name], "Existing database entry changed")
+            # Preserve every original archive and detached signature, including
+            # the old Panel archive no longer indexed by pacman.
+            for f in (filename(name, catalog), filename(name, catalog) + ".sig"):
                 check_sha(repo / f, sha(root / "base" / "x86_64" / f))
         for name, info in selection["selected"].items():
             require(parse_desc(db[name]["desc"])["%SHA256SUM%"] == [info["sha256"]],
