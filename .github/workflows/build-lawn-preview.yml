@@ -1,0 +1,45 @@
+name: Build Lawn compositor preview (unsigned)
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-lawn-preview.yml'
+      - 'ci/build-lawn-preview.sh'
+      - 'packaging/lawn-compositor/**'
+  pull_request:
+    paths:
+      - '.github/workflows/build-lawn-preview.yml'
+      - 'ci/build-lawn-preview.sh'
+      - 'packaging/lawn-compositor/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: lawn-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  arch-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Build locked Arch package, test and verify extracted archive
+        run: |
+          mkdir lawn-preview
+          docker run --rm \
+            -v "$PWD/packaging:/src/packaging:ro" \
+            -v "$PWD/ci:/src/ci:ro" \
+            -v "$PWD/lawn-preview:/out" \
+            archlinux:base bash /src/ci/build-lawn-preview.sh
+          test -z "$(find lawn-preview -mindepth 1 ! -type f -print -quit)"
+          (cd lawn-preview && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lawn-compositor-preview-x86_64
+          path: lawn-preview/
+          if-no-files-found: error
+          retention-days: 14
