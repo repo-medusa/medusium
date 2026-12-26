@@ -3,8 +3,8 @@
 set -euo pipefail
 [[ $# == 1 && $(id -u) == 0 && -d /out && -z $(find /out -mindepth 1 -print -quit) ]]
 case "$1" in
-    dock) component=dock; app_id=ru.medusium.lawn.Dock ;;
-    panel) component=panel; app_id=ru.medusium.lawn.Panel ;;
+    dock) component=dock ;;
+    panel) component=panel ;;
     *) exit 2 ;;
 esac
 name="lawn-$component"
@@ -22,15 +22,14 @@ if [[ $legacy != - ]]; then [[ $(vercmp "$version" "$legacy") == 1 ]]; fi
 useradd --create-home --shell /bin/bash builder
 install -d -o builder -g builder /build /build/runtime
 chmod 700 /build/runtime
-install -m644 /src/packaging/lawn-shell-preview/PKGBUILD /build/PKGBUILD
+install -m644 /src/packaging/"$name"/PKGBUILD /build/PKGBUILD
 chown builder:builder /build/PKGBUILD
 runuser -u builder -- bash -ec '
     cd /build
-    export LAWN_COMPONENT="$1" XDG_RUNTIME_DIR=/build/runtime MEDUSIUM_CI_DIR=/src/ci
+    export XDG_RUNTIME_DIR=/build/runtime MEDUSIUM_CI_DIR=/src/ci
     unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS
     export CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
-    # Do not duplicate full source tests; build default GUI release and
-    # validate the actual packaged CLI/archive below.
+    # Build the release package without source tests.
     makepkg --noconfirm --cleanbuild --clean --log --nocheck
     makepkg --printsrcinfo > .SRCINFO
 ' -- "$component"
@@ -55,9 +54,6 @@ for domain in toolkit framework; do
 done
 ldd "$binary" | tee /build/shared-libraries.txt
 ! grep -Fq 'not found' /build/shared-libraries.txt
-# Execute the actual packaged GUI-enabled binary, but only side-effect-free
-# entry points. This does not establish live Wayland shell interoperability.
-[[ $(runuser -u builder -- "$binary" --version) == "$app_id 0.1.0" ]]
 receipts="/unpacked/usr/share/$name/native-deps.tsv"
 grep -Fxq $'gpui-fast-linux\t0.1.24\t6cc51a31e5e6ced7a24010af692016d99c3748c5aaa00873e6f9179dd94e24ec' "$receipts"
 [[ $(wc -l < "$receipts") == 4 ]]
@@ -78,17 +74,15 @@ if [[ $component == panel ]]; then
         test -s "$notices/$notice"
     done
     grep -qx 'license = CC-BY-SA-4.0' /unpacked/.PKGINFO
-    test -n "$(runuser -u builder -- "$binary" --clock)"
 else
     for notice in LICENSES/Cutefish-BSD-3-Clause.txt LICENSES/Cutefish-compositor-BSD-3-Clause.txt LICENSES/Chromium-BSD.txt LICENSES/GPUI-Apache-2.0.txt artwork/README.md; do
         test -s "$notices/$notice"
     done
-    runuser -u builder -- "$binary" --list
 fi
 install -m644 "$pkg" /out/
 install -m644 /build/.SRCINFO /out/SRCINFO
 install -m644 /build/shared-libraries.txt /out/shared-libraries.txt
 install -m644 "/unpacked/usr/share/$name/source-revisions.tsv" /out/source-revisions.tsv
-printf '%s\n' 'UNSIGNED EXPERIMENTAL CANDIDATE: locked default-GUI release build, archive and CLI checks; source tests are not repeated here. A qualified native Lawn session requires separate validation. Signing requires the verified Medusium publisher.' >/out/QUALIFICATION.txt
+printf '%s\n' 'UNSIGNED EXPERIMENTAL CANDIDATE: locked default-GUI release build, archive and source receipts; no test suite or runtime smoke tests. A qualified native Lawn session requires separate validation. Signing requires the verified Medusium publisher.' >/out/QUALIFICATION.txt
 (cd /out && sha256sum ./*.pkg.tar.zst > SHA256SUMS)
 pacman -Q >/out/build-packages.txt

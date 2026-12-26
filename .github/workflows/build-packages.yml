@@ -71,7 +71,7 @@ jobs:
           mkdir incoming
           case "$COMPONENT" in
             lawn-compositor) script=build-lawn-preview.sh; args=() ;;
-            lawn-dock|lawn-panel) script=build-lawn-shell-preview.sh; args=("${COMPONENT#lawn-}") ;;
+            lawn-dock|lawn-panel) script=build-lawn-shell.sh; args=("${COMPONENT#lawn-}") ;;
             lawn-settings) script=build-lawn-settings.sh; args=() ;;
             *) exit 2 ;;
           esac

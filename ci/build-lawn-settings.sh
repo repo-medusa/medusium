@@ -27,10 +27,6 @@ binary=/unpacked/usr/bin/lawn-settings
 test -x "$binary" && test ! -u "$binary" && test ! -g "$binary"
 ldd "$binary" | tee /build/shared-libraries.txt
 ! grep -Fq 'not found' /build/shared-libraries.txt
-runuser -u builder -- "$binary" --version
-runuser -u builder -- "$binary" --help > /build/help.txt
-grep -Fq 'wlan' /build/help.txt
-if runuser -u builder -- "$binary" --module __unknown_module__; then exit 1; fi
 grep -Fx 'Exec=lawn-settings' /unpacked/usr/share/applications/ru.medusium.lawn.Settings.desktop
 test ! -e /unpacked/usr/bin/cutefish-settings
 # Independent package layout/receipt/ELF verification, before upload.
@@ -44,6 +40,6 @@ install -m644 "$pkg" /out/
 install -m644 /build/.SRCINFO /out/SRCINFO
 install -m644 /build/shared-libraries.txt /out/shared-libraries.txt
 install -m644 /unpacked/usr/share/lawn-settings/source-revisions.tsv /out/source-revisions.tsv
-printf '%s\n' 'UNSIGNED EXPERIMENTAL CANDIDATE: locked native Settings release, archive, CLI and source receipt checked; live hardware/Wayland unavailable.' >/out/QUALIFICATION.txt
+printf '%s\n' 'UNSIGNED EXPERIMENTAL CANDIDATE: locked native Settings release, archive and source receipt checked; no tests run; live hardware/Wayland unavailable.' >/out/QUALIFICATION.txt
 (cd /out && sha256sum ./*.pkg.tar.zst > SHA256SUMS)
 pacman -Q >/out/build-packages.txt

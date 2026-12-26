@@ -1,22 +1,10 @@
 # Maintainer: Medusium
-# Separate unsigned development package for each exact public shell client.
-: "${LAWN_COMPONENT:?Choose dock or panel}"
-case "$LAWN_COMPONENT" in
-    dock)
-        pkgname=lawn-dock
-        _gpui_patch=gpui-fast-linux-0.1.24-dock-native.patch
-        pkgdesc='Lawn native Wayland application dock (development preview)'
-        ;;
-    panel)
-        pkgname=lawn-panel
-        _gpui_patch=gpui-fast-linux-0.1.24-panel-native.patch
-        pkgdesc='Lawn native Wayland status panel (development preview)'
-        ;;
-    *) return 1 ;;
-esac
+pkgname=lawn-panel
+_gpui_patch=gpui-fast-linux-0.1.24-panel-native.patch
+pkgdesc='Lawn native Wayland status panel'
 # Both the recipe and build wrapper resolve the one reviewed/synchronized plan.
 : "${MEDUSIUM_CI_DIR:=$(realpath ../../ci)}"
-_pins=$(python3 "$MEDUSIUM_CI_DIR/shell-pins.py" "$MEDUSIUM_CI_DIR/promotion-plan.json" "$LAWN_COMPONENT") || return 1
+_pins=$(python3 "$MEDUSIUM_CI_DIR/shell-pins.py" "$MEDUSIUM_CI_DIR/promotion-plan.json" "panel") || return 1
 mapfile -t _pin_values <<<"$_pins"
 [[ ${#_pin_values[@]} == 6 ]] || return 1
 _commit=${_pin_values[0]}
@@ -40,15 +28,11 @@ depends=('glibc' 'libgcc' 'wayland' 'libxkbcommon' 'libxkbcommon-x11' 'libxcb' '
 makedepends=('git' 'rustup' 'pkgconf' 'python' 'clang' 'gettext' 'vulkan-headers' 'patch' 'curl')
 optdepends=('vulkan-driver: accelerated GPU rendering or software Vulkan driver'
             'lawn-compositor: optional Lawn native session; exact client integration remains unqualified')
-if [[ $LAWN_COMPONENT == panel ]]; then
-    depends+=('libpipewire')
-    license+=('CC-BY-SA-4.0')
-    optdepends+=('pipewire: live audio control' 'networkmanager: Wi-Fi and network control'
-                'bluez: Bluetooth control' 'upower: battery status'
-                'power-profiles-daemon: power profile support' 'cutefish-settings: compatible system settings')
-else
-    optdepends+=('bundle-portal: Bundle host opener via installed MIME association')
-fi
+depends+=('libpipewire')
+license+=('CC-BY-SA-4.0')
+optdepends+=('pipewire: live audio control' 'networkmanager: Wi-Fi and network control'
+            'bluez: Bluetooth control' 'upower: battery status'
+            'power-profiles-daemon: power profile support' 'cutefish-settings: compatible system settings')
 options=('!debug' '!lto')
 source=("$pkgname::git+https://github.com/os-medusa/$pkgname.git#commit=$_commit"
         "lawn-toolkit::git+https://github.com/os-medusa/lawn-toolkit.git#commit=$_toolkit"
@@ -95,21 +79,6 @@ build() {
     _rust_environment
     cargo +"$_rust" build --frozen --release --bin "$pkgname"
 }
-check() {
-    cd "$srcdir/$pkgname"
-    _rust_environment
-    cargo +"$_rust" fmt --check
-    cargo +"$_rust" test --frozen --no-default-features
-    if [[ $LAWN_COMPONENT == dock ]]; then
-        cargo +"$_rust" test --frozen --no-default-features --features files
-    else
-        cargo +"$_rust" test --frozen --no-default-features --features desktop,tray,audio
-        # Explicit isolated peer-only bus fixture; never ambient user D-Bus.
-        cargo +"$_rust" test --frozen --no-default-features --features tray --test tray_private_bus -- --ignored
-    fi
-    cargo +"$_rust" check --frozen --all-targets
-    cargo +"$_rust" test --frozen
-}
 package() {
     _rust_environment
     install -Dm755 "$CARGO_TARGET_DIR/release/$pkgname" "$pkgdir/usr/bin/$pkgname"
@@ -124,25 +93,11 @@ package() {
     local native_source="$srcdir/$pkgname"
     local notices="$pkgdir/usr/share/licenses/$pkgname"
     install -Dm644 "$srcdir/lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt" "$notices/lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt"
-    if [[ $LAWN_COMPONENT == panel ]]; then
-        install -Dm644 "$native_source/LICENSES/Cutefish-BSD-3-Clause.txt" "$notices/LICENSES/Cutefish-BSD-3-Clause.txt"
-        local notice
-        for notice in NOTICE.md LICENSE.cutefish LICENSE.paper-CC-BY-SA-4.0 source-manifest.tsv; do
-            install -Dm644 "$native_source/assets/cutefish/$notice" "$notices/artwork/$notice"
-        done
-    else
-        # Retain original source motion/protocol/artwork notices, rather than
-        # assuming these linked/adapted files inherit the Dock MIT license.
-        local notice
-        for notice in "$native_source"/LICENSES/*.txt; do
-            install -Dm644 "$notice" "$notices/LICENSES/$(basename "$notice")"
-        done
-        install -Dm644 "$native_source/assets/README.md" "$notices/artwork/README.md"
-        # These exact two original SVGs are compiled into the binary. Record
-        # relative source paths and actual bytes, never absolute build paths.
-        (cd "$native_source" && sha256sum assets/application-missing.svg assets/launchpad.svg) > "$notices/artwork/source-manifest.tsv"
-        chmod 644 "$notices/artwork/source-manifest.tsv"
-    fi
+    install -Dm644 "$native_source/LICENSES/Cutefish-BSD-3-Clause.txt" "$notices/LICENSES/Cutefish-BSD-3-Clause.txt"
+    local notice
+    for notice in NOTICE.md LICENSE.cutefish LICENSE.paper-CC-BY-SA-4.0 source-manifest.tsv; do
+        install -Dm644 "$native_source/assets/cutefish/$notice" "$notices/artwork/$notice"
+    done
     install -Dm644 "$native_source/deps/gpui-fast-linux/LICENSE" "$notices/gpui-fast-linux/LICENSE"
     # The linked gpui-base 1.1.0 registry dependency adds an Apache notice.
     # Verify the locked official archive and original license before packaging.

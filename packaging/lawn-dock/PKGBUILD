@@ -1,0 +1,136 @@
+# Maintainer: Medusium
+pkgname=lawn-dock
+_gpui_patch=gpui-fast-linux-0.1.24-dock-native.patch
+pkgdesc='Lawn native Wayland application dock'
+# Both the recipe and build wrapper resolve the one reviewed/synchronized plan.
+: "${MEDUSIUM_CI_DIR:=$(realpath ../../ci)}"
+_pins=$(python3 "$MEDUSIUM_CI_DIR/shell-pins.py" "$MEDUSIUM_CI_DIR/promotion-plan.json" "dock") || return 1
+mapfile -t _pin_values <<<"$_pins"
+[[ ${#_pin_values[@]} == 6 ]] || return 1
+_commit=${_pin_values[0]}
+_version=${_pin_values[1]}
+_toolkit=${_pin_values[2]}
+_framework=${_pin_values[3]}
+_gpui_base=${_pin_values[5]}
+_rust=1.101.0
+_gpui_version=0.1.24
+_gpui_sha256=6cc51a31e5e6ced7a24010af692016d99c3748c5aaa00873e6f9179dd94e24ec
+# Never compare arbitrary Git hash prefixes as package versions. Each
+# explicit sequence starts above the corresponding legacy numeric prefix.
+pkgver=${_version%-*}
+pkgrel=${_version##*-}
+arch=('x86_64')
+url="https://github.com/os-medusa/$pkgname"
+license=('MIT' 'BSD-3-Clause' 'Apache-2.0')
+depends=('glibc' 'libgcc' 'wayland' 'libxkbcommon' 'libxkbcommon-x11' 'libxcb' 'libx11'
+         'fontconfig' 'freetype2' 'libglvnd' 'vulkan-icd-loader' 'alsa-lib'
+         'openssl' 'glib2' 'icu' 'systemd-libs' 'dbus')
+makedepends=('git' 'rustup' 'pkgconf' 'python' 'clang' 'gettext' 'vulkan-headers' 'patch' 'curl')
+optdepends=('vulkan-driver: accelerated GPU rendering or software Vulkan driver'
+            'lawn-compositor: optional Lawn native session; exact client integration remains unqualified')
+optdepends+=('bundle-portal: Bundle host opener via installed MIME association')
+options=('!debug' '!lto')
+source=("$pkgname::git+https://github.com/os-medusa/$pkgname.git#commit=$_commit"
+        "lawn-toolkit::git+https://github.com/os-medusa/lawn-toolkit.git#commit=$_toolkit"
+        "lawn-framework::git+https://github.com/os-medusa/lawn-framework.git#commit=$_framework")
+sha256sums=('SKIP' 'SKIP' 'SKIP') # full source VCS commit pins, verified below
+_gpui_archive="gpui-fast-linux-$_gpui_version.crate"
+source+=("$_gpui_archive::https://static.crates.io/crates/gpui-fast-linux/$_gpui_archive")
+sha256sums+=("$_gpui_sha256")
+noextract+=("$_gpui_archive")
+
+_rust_environment() {
+    export RUSTUP_HOME="$srcdir/rustup" CARGO_HOME="$srcdir/cargo" CARGO_TARGET_DIR="$srcdir/target"
+    # The pinned Toolkit supports this compile-time locale prefix. Keep
+    # original gettext domains, without replacing existing Cutefish catalogs.
+    export LAWN_LOCALE_DIR="/usr/share/$pkgname/locale"
+    # Both pinned native clients use Toolkit native-locale. As in compositor,
+    # Arch icu-i18n.pc does not export the direct resource API's icuuc link.
+    export RUSTFLAGS="${RUSTFLAGS:-} -l dylib=icuuc"
+}
+prepare() {
+    [[ $(git -C "$srcdir/$pkgname" rev-parse HEAD) == "$_commit" ]]
+    [[ $(git -C "$srcdir/lawn-toolkit" rev-parse HEAD) == "$_toolkit" ]]
+    [[ $(git -C "$srcdir/lawn-framework" rev-parse HEAD) == "$_framework" ]]
+    cd "$srcdir/$pkgname"
+    mkdir -p deps
+    ln -s "$srcdir/lawn-toolkit" deps/lawn-toolkit
+    ln -s "$srcdir/lawn-framework" deps/lawn-framework
+    # Source-owned preparation validates exact pins and makes only its
+    # sanctioned, ignored Framework workspace dependency substitution.
+    # The reviewed sources invoke this script explicitly with bash; Dock
+    # does not require an executable Git mode.
+    test -f scripts/prepare-gpui-native.sh
+    test -f "patches/$_gpui_patch"
+    # makepkg has already verified the official archive hash. The source
+    # preparation independently checks it and applies only its pinned patch.
+    export GPUI_FAST_LINUX_ARCHIVE="$srcdir/$_gpui_archive"
+    bash scripts/prepare-deps.sh
+    _rust_environment
+    rustup toolchain install "$_rust" --profile minimal --component rustfmt --no-self-update
+    cargo +"$_rust" fetch --locked
+}
+build() {
+    cd "$srcdir/$pkgname"
+    _rust_environment
+    cargo +"$_rust" build --frozen --release --bin "$pkgname"
+}
+package() {
+    _rust_environment
+    install -Dm755 "$CARGO_TARGET_DIR/release/$pkgname" "$pkgdir/usr/bin/$pkgname"
+    for repo in "$pkgname" lawn-toolkit lawn-framework; do
+        local notice
+        for notice in "$srcdir/$repo"/LICENSE*; do
+            [[ -f "$notice" ]] || continue
+            install -Dm644 "$notice" "$pkgdir/usr/share/licenses/$pkgname/$repo/$(basename "$notice")"
+        done
+        test -f "$pkgdir/usr/share/licenses/$pkgname/$repo/LICENSE"
+    done
+    local native_source="$srcdir/$pkgname"
+    local notices="$pkgdir/usr/share/licenses/$pkgname"
+    install -Dm644 "$srcdir/lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt" "$notices/lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt"
+    # Retain original source motion/protocol/artwork notices, rather than
+    # assuming these linked/adapted files inherit the Dock MIT license.
+    local notice
+    for notice in "$native_source"/LICENSES/*.txt; do
+        install -Dm644 "$notice" "$notices/LICENSES/$(basename "$notice")"
+    done
+    install -Dm644 "$native_source/assets/README.md" "$notices/artwork/README.md"
+    # These exact two original SVGs are compiled into the binary. Record
+    # relative source paths and actual bytes, never absolute build paths.
+    (cd "$native_source" && sha256sum assets/application-missing.svg assets/launchpad.svg) > "$notices/artwork/source-manifest.tsv"
+    chmod 644 "$notices/artwork/source-manifest.tsv"
+    install -Dm644 "$native_source/deps/gpui-fast-linux/LICENSE" "$notices/gpui-fast-linux/LICENSE"
+    # The linked gpui-base 1.1.0 registry dependency adds an Apache notice.
+    # Verify the locked official archive and original license before packaging.
+    if [[ $_gpui_base == yes ]]; then
+        local base_archives=("$CARGO_HOME"/registry/cache/*/gpui-base-1.1.0.crate)
+        local base_licenses=("$CARGO_HOME"/registry/src/*/gpui-base-1.1.0/LICENSE-APACHE)
+        [[ ${#base_archives[@]} == 1 && ${#base_licenses[@]} == 1 ]]
+        printf '%s  %s\n' 3de2f30a2c48143ede7656e7aab45684e39734f2f9eb087f4df2c71ac520c594 "${base_archives[0]}" | sha256sum -c -
+        printf '%s  %s\n' d1b0449e5478c574ba4f686c2656df7fe77d66821a61f8b6ed3378a58ed9a811 "${base_licenses[0]}" | sha256sum -c -
+        install -Dm644 "${base_licenses[0]}" "$notices/gpui-base/LICENSE-APACHE"
+    fi
+
+    # Record the exact compiled path dependency and licensed artwork. The
+    # Cargo.lock contains a path override, not a crates.io archive checksum.
+    mkdir -p "$pkgdir/usr/share/$pkgname"
+    {
+        printf 'gpui-fast-linux\t%s\t%s\n' "$_gpui_version" "$_gpui_sha256"
+        printf 'gpui-patch-sha256\t%s\n' "$(sha256sum "$native_source/patches/$_gpui_patch" | cut -d ' ' -f1)"
+        printf 'cargo-lock-sha256\t%s\n' "$(sha256sum "$native_source/Cargo.lock" | cut -d ' ' -f1)"
+        printf 'artwork-manifest-sha256\t%s\n' "$(sha256sum "$notices/artwork/source-manifest.tsv" | cut -d ' ' -f1)"
+    } > "$pkgdir/usr/share/$pkgname/native-deps.tsv"
+    for repo in lawn-toolkit lawn-framework; do
+        local po count=0 domain=${repo/lawn-/cutefish-}
+        for po in "$srcdir/$repo"/po/*.po; do
+            local mo="$pkgdir/usr/share/$pkgname/locale/$(basename "$po" .po)/LC_MESSAGES/$domain.mo"
+            mkdir -p "$(dirname "$mo")"
+            msgfmt --check-format -o "$mo" "$po"
+            count=$((count+1))
+        done
+        [[ $count == 23 ]]
+    done
+    mkdir -p "$pkgdir/usr/share/$pkgname"
+    printf '%s\t%s\n' "$pkgname" "$_commit" lawn-toolkit "$_toolkit" lawn-framework "$_framework" > "$pkgdir/usr/share/$pkgname/source-revisions.tsv"
+}
