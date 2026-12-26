@@ -3,7 +3,7 @@ on:
   schedule:
     - cron: '2,7,12,17,22,27,32,37,42,47,52,57 * * * *'
   push:
-    branches: [main, automation/qualified-main, automation/lawn-settings]
+    branches: [main, automation/qualified-main]
     paths:
       - '.github/workflows/sync-lawn-main.yml'
       - 'ci/sync-lawn-main.py'

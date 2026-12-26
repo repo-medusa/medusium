@@ -1,7 +1,7 @@
 name: Build Lawn shell previews (unsigned)
 on:
   push:
-    branches: [automation/lawn-settings]
+    branches: [automation/qualified-main]
     paths:
       - 'packaging/lawn-settings/**'
       - 'ci/build-lawn-settings.sh'
@@ -33,13 +33,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ fromJSON(github.ref == 'refs/heads/automation/lawn-settings' && '["settings"]' || inputs.component == 'settings' && '["settings"]' || inputs.component == 'dock' && '["dock"]' || inputs.component == 'panel' && '["panel"]' || '["dock","panel"]') }}
+        component: ${{ fromJSON(github.ref == 'refs/heads/automation/qualified-main' && '["settings"]' || inputs.component == 'settings' && '["settings"]' || inputs.component == 'dock' && '["dock"]' || inputs.component == 'panel' && '["panel"]' || '["dock","panel"]') }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
       - name: Resolve exact Settings main for qualification branch
-        if: github.ref == 'refs/heads/automation/lawn-settings'
+        if: github.ref == 'refs/heads/automation/qualified-main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 ci/sync-lawn-main.py settings-preview
@@ -58,7 +58,7 @@ jobs:
           test -z "$(find shell-preview -mindepth 1 ! -type f -print -quit)"
           (cd shell-preview && sha256sum -c SHA256SUMS)
       - name: Recheck exact source CI receipts before publishing candidate evidence
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/automation/lawn-settings'
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/automation/qualified-main'
         env:
           GH_TOKEN: ${{ github.token }}
           COMPONENT: ${{ matrix.component }}
