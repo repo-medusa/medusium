@@ -72,9 +72,10 @@ def upgrades():
               ("lawn-dock", "dock_upgrade"), ("lawn-compositor", "compositor_upgrade")) if key in PLAN}
     for transition, upgrade in PLAN.get("subsequent_upgrades", {}).items():
         component_for(transition)
-        match = re.fullmatch(r"lawn-(?:panel|dock)-r([1-9][0-9]*)", transition)
+        match = re.fullmatch(r"lawn-(panel|dock|compositor)-r([1-9][0-9]*)", transition)
+        prefix = "0.1.1" if match is not None and match[1] == "compositor" else "0.1.0"
         require(match is not None and transition not in result
-                and upgrade["previous"]["version"].startswith(f"0.1.0.r{match[1]}."),
+                and upgrade["previous"]["version"].startswith(f"{prefix}.r{match[2]}."),
                 "Retirement generation must bind its exact previous release")
         result[transition] = upgrade
     seen, digests = set(), set()
@@ -464,6 +465,59 @@ COMPOSITOR_RECEIPT_KEYS = frozenset({"recipe_sha256", "cargo_lock_sha256", "stag
 COMPOSITOR_SOURCE_FILES = {"recipe_sha256": "packaging/arch/PKGBUILD", "cargo_lock_sha256": "Cargo.lock",
     "stage_script_sha256": "packaging/stage-package.sh", "verify_stage_sha256": "packaging/verify-stage.sh",
     "reference_assets_sha256": "packaging/reference-assets.tsv", "install_manifest_sha256": "packaging/install-manifest.tsv"}
+COMPOSITOR_VULKAN_PROFILE = "vulkan-compiled-gles-default"
+COMPOSITOR_VULKAN_SOURCE_FILES = {
+    "cargo_manifest_sha256": "Cargo.toml",
+    "vulkan_notices_script_sha256": "packaging/vulkan-notices.py",
+    "renderer_profile_verifier_sha256": "packaging/verify-renderer-profile.py",
+    "session_desktop_validator_sha256": "packaging/validate-session-desktop.sh",
+    "session_desktop_sha256": "packaging/lawn.desktop",
+    "vulkan_desktop_sha256": "packaging/lawn-vulkan.desktop",
+    "gles_smoke_sha256": "ci/smoke-entry.py",
+    "vulkan_entry_sha256": "ci/vulkan-entry.py",
+    "vulkan_client_sha256": "ci/vulkan-shm-client.c",
+    "vulkan_trace_sha256": "ci/vulkan-layer-trace.py",
+    "vulkan_settings_sha256": "ci/vulkan-validation-settings.txt",
+}
+COMPOSITOR_VULKAN_ARCHIVES = {
+    "ash_archive_sha256": "0bb44936d800fea8f016d7f2311c6a4f97aebd5dc86f09906139ec848cf3a46f",
+    "scopeguard_archive_sha256": "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49",
+}
+COMPOSITOR_VULKAN_NOTICES = {
+    "ash_mit_sha256": ("LICENSE.ash-MIT", "c733ccf8ab25df175a63d9d844677b98e3a5ab8f8de1c1616087e6868a7f948e"),
+    "ash_apache_sha256": ("LICENSE.ash-APACHE", "0e8a410375e1ee5c75c6198b08b534fec6e5edef766cf971bab4a404542636ab"),
+    "scopeguard_mit_sha256": ("LICENSE.scopeguard-MIT", "fb77f0a9c53e473abe5103c8632ef9f0f2874d4fb3f17cb2d8c661aab9cee9d7"),
+    "scopeguard_apache_sha256": ("LICENSE.scopeguard-APACHE", "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"),
+}
+COMPOSITOR_VULKAN_OPTDEPENDS = frozenset({
+    "vulkan-icd-loader: opt-in Vulkan session loader",
+    "vulkan-driver: compatible Vulkan ICD for your GPU",
+})
+COMPOSITOR_VULKAN_DESKTOP = "usr/share/wayland-sessions/lawn-vulkan.desktop"
+COMPOSITOR_VULKAN_SMOKE = ("DEFAULT_GLES_WITH_BAD_ICD_PASS\n"
+                           "PACKAGED_VULKAN_REAL_WAYLAND_SHM_PASS\n"
+                           "VULKAN_PACKAGE_SMOKE_PASS profile=vulkan-compiled-gles-default\n")
+
+
+def compositor_vulkan(meta):
+    return meta.get("compositor", {}).get("profile") == COMPOSITOR_VULKAN_PROFILE
+
+
+def compositor_source_files(meta):
+    return ({**COMPOSITOR_SOURCE_FILES, **COMPOSITOR_VULKAN_SOURCE_FILES}
+            if compositor_vulkan(meta) else COMPOSITOR_SOURCE_FILES)
+
+
+def compositor_graph_digest(metadata):
+    packages = {package["id"]: package for package in metadata["packages"]}
+    rows = sorted([packages[node["id"]]["name"], packages[node["id"]]["version"],
+                   packages[node["id"]]["license"], sorted(node["features"])]
+                  for node in metadata["resolve"]["nodes"])
+    require(["lawn-compositor", "0.1.0", "BSD-3-Clause", ["vulkan"]] in rows,
+            "Wrong compiled compositor feature graph")
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest()
+
+
 COMPOSITOR_DEPENDS = frozenset("libdrm mesa libglvnd wayland libxkbcommon libinput seatd libxcb icu fontconfig freetype2 harfbuzz pam systemd-libs xorg-xwayland dbus noto-fonts noto-fonts-cjk noto-fonts-emoji".split())
 COMPOSITOR_ELFS = frozenset({"usr/bin/lawn-compositor", "usr/bin/lawn-session",
     "usr/libexec/lawn-compositor/cutefish-auth-helper", "usr/lib/lawn-compositor/bin/cutefish-displayctl",
@@ -483,7 +537,17 @@ COMPOSITOR_CATALOGS = frozenset(f"usr/share/lawn-compositor/locale/{lang}/LC_MES
 
 def compositor_receipt(meta):
     policy = meta.get("compositor", {})
-    require(set(policy) == COMPOSITOR_RECEIPT_KEYS and all(HEX.fullmatch(v) for v in policy.values()),
+    keys = COMPOSITOR_RECEIPT_KEYS
+    if compositor_vulkan(meta):
+        keys = keys | set(COMPOSITOR_VULKAN_SOURCE_FILES) | set(COMPOSITOR_VULKAN_ARCHIVES) | set(COMPOSITOR_VULKAN_NOTICES) | {"feature_graph_sha256"}
+        require(set(policy) == keys | {"profile"}, "Incomplete explicit Vulkan compositor profile")
+        for key, digest in COMPOSITOR_VULKAN_ARCHIVES.items():
+            require(policy[key] == digest, "Wrong locked Vulkan crate identity")
+        for key, (_, digest) in COMPOSITOR_VULKAN_NOTICES.items():
+            require(policy[key] == digest, "Wrong locked Vulkan notice identity")
+    else:
+        require(set(policy) == keys, "Unexpected historical compositor profile")
+    require(all(HEX.fullmatch(policy[key]) for key in keys),
             "Incomplete pinned compositor package qualification")
     require(re.fullmatch(r"[0-9a-f]{40}", meta["source"]) and re.fullmatch(r"[0-9a-f]{40}", meta["toolkit"]),
             "Incomplete compositor source identities")
@@ -512,13 +576,15 @@ def verify_compositor_package(path, info, meta):
         require(len(actual) == len(expected) and set(actual) == expected, f"Unexpected compositor {key} metadata")
     exact_fields("pkgbase", {"lawn-compositor"})
     exact_fields("depend", COMPOSITOR_DEPENDS)
-    exact_fields("license", {"BSD-3-Clause", "APSL-2.0", "MIT"})
+    exact_fields("license", {"BSD-3-Clause", "APSL-2.0", "MIT"} |
+                 ({"Apache-2.0"} if compositor_vulkan(meta) else set()))
     exact_fields("backup", {"etc/pam.d/lawn-auth"})
     exact_fields("makedepend", {"rustup", "git", "pkgconf", "gettext", "desktop-file-utils", "wayland-protocols", "python"})
     exact_fields("optdepend", {"cutefish-core: existing shared system appearance, AppRuntime, policy agent and recorder",
         "xdg-desktop-portal-cutefish: existing capture portal", "cutefish-icon-theme: original desktop icons",
         "cutefish-wallpapers: default wallpaper", "cutefish-qt-plugins: compatible Qt appearance",
-        "cutefish-filemanager: external native desktop/file manager"})
+        "cutefish-filemanager: external native desktop/file manager"} |
+        (COMPOSITOR_VULKAN_OPTDEPENDS if compositor_vulkan(meta) else set()))
     exact_fields("xdata", {"pkgtype=pkg"})
     for key in ("replaces", "conflict", "provides", "install"):
         require(not re.search(rf"^{key} =", info, re.M), f"Unexpected compositor {key}")
@@ -590,6 +656,18 @@ def verify_compositor_package(path, info, meta):
             and COMPOSITOR_CATALOGS <= hashes.keys() and set(COMPOSITOR_DESKTOPS) <= hashes.keys()
             and {"etc/pam.d/lawn-auth", "usr/share/wayland-sessions/lawn.desktop"} <= hashes.keys(),
             "Missing mandatory compositor binaries/metadata/catalogues")
+    # The new native profile pins both actual session entries and every
+    # optional notice in addition to aggregate static source/layout hashes.
+    # Old signed compositor metadata retains its original strict envelope.
+    if compositor_vulkan(meta):
+        require(hashes.get("usr/share/wayland-sessions/lawn.desktop") == policy["session_desktop_sha256"]
+                and hashes.get(COMPOSITOR_VULKAN_DESKTOP) == policy["vulkan_desktop_sha256"],
+                "Wrong compiled Vulkan/GLES session desktop entries")
+        for key, (name, _) in COMPOSITOR_VULKAN_NOTICES.items():
+            require(hashes.get("usr/share/licenses/lawn-compositor/" + name) == policy[key],
+                    "Wrong native Vulkan notice bytes")
+    else:
+        require(COMPOSITOR_VULKAN_DESKTOP not in hashes, "Unexpected Vulkan session in historical compositor profile")
     require(compositor_layout_digest(layout) == policy["layout_sha256"], "Unexpected compositor package layout")
     require(compositor_static_digest(hashes) == policy["fixed_payload_sha256"], "Altered fixed compositor assets/notices/PAM/desktop")
     require(manifest == {name: digest for name, digest in hashes.items()
@@ -615,7 +693,8 @@ def archive_names(meta):
                 "QUALIFICATION.txt", "build-packages.txt"}
     return ({"SRCINFO", "SHA256SUMS", "lawn-compositor-source.txt", "lawn-toolkit-source.txt",
              "QUALIFICATION.txt", "build-packages.txt", "rust-version.txt"}
-            | ({"compositor-build-receipt.tsv"} if "compositor" in meta else set()))
+            | ({"compositor-build-receipt.tsv"} if "compositor" in meta else set())
+            | ({"vulkan-package-smoke.txt"} if compositor_vulkan(meta) else set()))
 
 
 def package_sums(repo, db, catalog=None):
@@ -798,6 +877,8 @@ def validate_artifact(folder, name, info, current_head=None):
         require((folder / "rust-version.txt").read_text().startswith("rustc 1.101.0 "), "Unexpected Rust")
         if "compositor" in meta:
             exact_text(folder / "compositor-build-receipt.tsv", compositor_receipt(meta))
+            if compositor_vulkan(meta):
+                exact_text(folder / "vulkan-package-smoke.txt", COMPOSITOR_VULKAN_SMOKE)
     require(info["build_head"] == (current_head or meta["build_head"]) and info["artifact"] == meta["artifact"],
             "Wrong build identity")
     return {**info, "source": meta["source"], "toolkit": meta["toolkit"],

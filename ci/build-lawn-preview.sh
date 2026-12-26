@@ -13,7 +13,8 @@ pacman -Syu --needed --noconfirm \
     base-devel git rustup pkgconf gettext desktop-file-utils wayland-protocols python \
     libdrm mesa libglvnd wayland libxkbcommon libinput seatd libxcb icu \
     fontconfig freetype2 harfbuzz pam systemd-libs xorg-xwayland dbus \
-    noto-fonts noto-fonts-cjk noto-fonts-emoji wayland-utils xorg-xkbcomp xkeyboard-config
+    noto-fonts noto-fonts-cjk noto-fonts-emoji wayland-utils xorg-xkbcomp xkeyboard-config \
+    vulkan-icd-loader vulkan-swrast vulkan-validation-layers
 # Read the reviewed version separately from the upstream CLI version.
 # Legacy raw Git suffixes are not monotonic under pacman vercmp.
 # Cross-check plan/source before starting the expensive build.
@@ -22,6 +23,7 @@ import json, re, sys
 from pathlib import Path
 meta = json.loads(Path("/src/ci/promotion-plan.json").read_text())["lawn"]["lawn-compositor"]
 assert meta["source"] == sys.argv[1]
+assert meta["compositor"]["profile"] == "vulkan-compiled-gles-default"
 version = meta["version"]
 assert re.fullmatch(r"0\.1\.1\.r[1-9][0-9]*\." + sys.argv[1][:12] + r"-[1-9][0-9]*", version)
 print(version)
@@ -48,7 +50,8 @@ runuser -u builder -- bash -ec '
 import promote as p
 from pathlib import Path
 meta = p.LAWN["lawn-compositor"]
-for key, relative in p.COMPOSITOR_SOURCE_FILES.items():
+assert p.compositor_vulkan(meta)
+for key, relative in p.compositor_source_files(meta).items():
     p.check_sha(Path("/build/upstream") / relative, meta["compositor"][key])
 print(p.compositor_receipt(meta), end="", file=open("/build/compositor-build-receipt.tsv", "w"))
 PYRECEIPT
@@ -92,13 +95,24 @@ PYRECIPE
     # package(); do not let postprocessing rewrite the verified contents.
     printf "\noptions+=(\047!strip\047 \047!debug\047 \047!lto\047)\n" >> /build/recipe/PKGBUILD
     cd /build/recipe
-    export LAWN_SOURCE_COMMIT="$2"
+    export LAWN_SOURCE_COMMIT="$2" LAWN_BUILD_VULKAN=1
     export XDG_RUNTIME_DIR=/build/runtime CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3
     export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
     # Source-owned Cargo checks run in the compositor CI, not again here.
     # Keep the real build and archive/native-negative/headless smoke below.
     makepkg --noconfirm --cleanbuild --clean --log --nocheck
     makepkg --printsrcinfo > .SRCINFO
+    # Resolve the same locked feature graph as the actual release build.
+    # No further Rust build/test is performed in the package lane.
+    cd /build/upstream
+    cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu --features vulkan > /build/vulkan-feature-graph.json
+    PYTHONPATH=/src/ci python3 -B - <<"PYGRAPH"
+import json, promote as p
+from pathlib import Path
+meta = p.LAWN["lawn-compositor"]
+assert p.compositor_graph_digest(json.loads(Path("/build/vulkan-feature-graph.json").read_text())) == meta["compositor"]["feature_graph_sha256"]
+print("PASS exact locked Vulkan feature graph")
+PYGRAPH
 ' -- "$source_url" "$source_commit" "$version"
 mapfile -t packages < <(find /build/recipe -maxdepth 1 -type f -name 'lawn-compositor-*.pkg.tar.zst')
 [[ ${#packages[@]} == 1 ]]
@@ -119,16 +133,50 @@ import sys
 p.verify_package(Path(sys.argv[1]), "lawn-compositor")
 PYCHECK
 grep -qx 'arch = x86_64' /unpacked/.PKGINFO
-bash /build/upstream/packaging/verify-stage.sh /unpacked
-# No privileged auth helper or host session is exercised. This tests
-# the archive's actual executable with a private Wayland socket and
-# ensures invalid native startup fails closed, never falling back.
-runuser -u builder -- python3 /build/upstream/ci/smoke-entry.py /unpacked/usr/bin/lawn-compositor
+bash /build/upstream/packaging/verify-stage.sh /unpacked vulkan
+# The actual compositor must not acquire a mandatory Vulkan loader link.
+# Verify the archive's ELF, never install these files into the build host.
+if readelf -d /unpacked/usr/bin/lawn-compositor | grep -E 'NEEDED.*libvulkan'; then
+    echo "Unexpected mandatory Vulkan loader dependency" >&2
+    exit 1
+fi
+# No privileged auth helper, host seat or installation. The same packaged
+# binary must default to real GLES with deliberately invalid Vulkan ICD.
+runuser -u builder -- env -i PATH=/usr/bin:/bin LANG=C.UTF-8 \
+    VK_DRIVER_FILES=/build/absent-vulkan-icd.json VK_ICD_FILENAMES=/build/absent-vulkan-icd.json \
+    python3 /build/upstream/ci/smoke-entry.py /unpacked/usr/bin/lawn-compositor
+printf '%s\n' 'DEFAULT_GLES_WITH_BAD_ICD_PASS' >/out/vulkan-package-smoke.txt
+# Package-only real positive Vulkan smoke: compile the tiny existing source
+# Wayland SHM client (not Cargo tests), with isolated Arch lavapipe + layers.
+shopt -s nullglob
+icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+[[ ${#icds[@]} = 1 ]]
+icd=$(realpath "${icds[0]}")
+grep -F vulkan_lvp "$icd"
+install -d -o builder -g builder /build/vulkan-smoke /build/vulkan-evidence
+xdg=/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml
+layer=/build/upstream/protocols/wlr-layer-shell-unstable-v1.xml
+wayland-scanner client-header "$xdg" /build/vulkan-smoke/xdg-shell-client-protocol.h
+wayland-scanner private-code "$xdg" /build/vulkan-smoke/xdg-shell-protocol.c
+wayland-scanner client-header "$layer" /build/vulkan-smoke/wlr-layer-shell-unstable-v1-client-protocol.h
+wayland-scanner private-code "$layer" /build/vulkan-smoke/wlr-layer-shell-unstable-v1-protocol.c
+cc -std=c11 -O2 -Wall -Wextra -Werror -I/build/vulkan-smoke \
+    /build/upstream/ci/vulkan-shm-client.c /build/vulkan-smoke/xdg-shell-protocol.c \
+    /build/vulkan-smoke/wlr-layer-shell-unstable-v1-protocol.c \
+    $(pkg-config --cflags --libs wayland-client) -o /build/vulkan-smoke/shm-client
+runuser -u builder -- env -i PATH=/usr/bin:/bin LANG=C.UTF-8 \
+    python3 /build/upstream/ci/vulkan-entry.py \
+    /unpacked/usr/bin/lawn-compositor /build/vulkan-smoke/shm-client \
+    --role layer --icd "$icd" --layer-path /usr/share/vulkan/explicit_layer.d \
+    --validation-settings /build/upstream/ci/vulkan-validation-settings.txt \
+    --evidence-dir /build/vulkan-evidence
+printf '%s\n' 'PACKAGED_VULKAN_REAL_WAYLAND_SHM_PASS' \
+    'VULKAN_PACKAGE_SMOKE_PASS profile=vulkan-compiled-gles-default' >>/out/vulkan-package-smoke.txt
 install -m644 "$pkg" /out/
 install -m644 /build/recipe/.SRCINFO /out/SRCINFO
 printf '%s\n' "$source_commit" >/out/lawn-compositor-source.txt
 printf '%s\n' '6e6d8d84eb244cd2f2b67abc627f556a378a10b1' >/out/lawn-toolkit-source.txt
-printf '%s\n' 'UNSIGNED EXPERIMENTAL CANDIDATE: locked Arch release build, archive validation and executable smoke; full source tests are not repeated here. Native VM/physical session qualification is separate. Signing requires the verified additive Medusium publisher.' >/out/QUALIFICATION.txt
+printf '%s\n' 'UNSIGNED EXPERIMENTAL CANDIDATE: locked Arch Vulkan-compiled release, ordinary GLES default and separate Lawn (Vulkan) SDR session. Actual packaged default GLES and private lavapipe Vulkan SHM smoke, independent archive validation; full source tests are not repeated. No physical Vulkan/KMS/HDR qualification. Signing requires verified Medusium promotion.' >/out/QUALIFICATION.txt
 (cd /out && sha256sum ./*.pkg.tar.zst > SHA256SUMS)
 pacman -Q > /out/build-packages.txt
 install -m644 /build/rust-version.txt /out/rust-version.txt

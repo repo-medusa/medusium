@@ -6,14 +6,20 @@ that recipe from Git, verifies the commit, and changes only build-host details: 
 exact upstream-validated Rust 1.101.0 toolchain (rather than enabling Arch
 Extra-Testing), and disables stripping/debug splitting, which would otherwise
 invalidate the source package's verified payload hashes. It additionally
-applies a package-only monotonic version, `0.1.1.r1.88fb23c4203a-1`,
+applies a package-only monotonic version, `0.1.1.r2.88a4bfa070e7-1`,
 because the historical raw Git hash version is not ordered correctly by
 pacman. The compositor executable's upstream version is unchanged.
-The source pin is the EGL/GLES production screenshot fix (source Check
-[51893657423](https://github.com/os-medusa/lawn-compositor/actions/runs/51893657423)
-and virtual VM [51894771258](https://github.com/os-medusa/lawn-compositor/actions/runs/51894771258)
-completed successfully); experimental Vulkan is not included. The upstream
-recipe no longer depends on xorg-xauth; XWayland remains.
+The exact source pin is the [Vulkan packaging profile](https://github.com/os-medusa/lawn-compositor/commit/88a4bfa070e74c4ad26c61f89c4400b0842d790f),
+a packaging-only successor to the software-qualified experimental native SDR
+renderer and typed launcher. The build explicitly selects `LAWN_BUILD_VULKAN=1`
+and compiles the optional `vulkan` feature alongside ordinary GLES. The default
+`Lawn (Wayland)` session is unchanged; select **Lawn (Vulkan)** at login for
+the opt-in path. The entry executes only `lawn-session --renderer=vulkan`.
+The installed loader and matching hardware ICD are optional package
+dependencies; do not force a particular vendor or install lavapipe as a
+runtime fallback. The build worker uses the software ICD for isolated smoke
+only. Vulkan has not been qualified on the user's physical DRM device.
+The recipe retains XWayland and does not reintroduce xorg-xauth.
 On Arch ICU4C 78,
 `icu-i18n.pc` exposes only `-licui18n` and marks `icu-uc` private, while the
 pinned Toolkit locale adapter directly calls resource functions in `icuuc`.
@@ -40,10 +46,14 @@ docker run --rm \
 The artifact is an unsigned, separately named **development preview**.
 Medusium uses `makepkg --nocheck` to build the locked release without repeating
 source Cargo tests/checks; those remain in the compositor source repository's
-CI. It still verifies the package contents and actual executable with
-headless and negative-native startup checks. That evidence does not qualify
-native VM, physical hardware or display-manager authentication, nor imply
-that the source repository's tests passed. The upstream recipe retains its
+CI. It verifies the exact feature graph, both session entries, all twelve license
+texts, the package contents and actual compiled binary profiles. The package
+smoke checks default GLES-selected native-negative admission and a real named
+headless registry with an invalid Vulkan ICD, then the actual Vulkan GPU
+initial frame and configured Wayland SHM layer frame under the isolated
+software ICD, plus absent-device, login and missing-ICD refusal. This is not
+a physical native GLES/Vulkan GPU, KMS, HDR, multi-GPU or authentication
+qualification. The upstream recipe retains its
 check() for developers who explicitly run makepkg with checks enabled.
 
 The build lane never has a signing key. The separate existing

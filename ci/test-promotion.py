@@ -45,11 +45,18 @@ def compositor_fixture_payload(meta):
                 "cutefish-wallpapers: default wallpaper", "cutefish-qt-plugins: compatible Qt appearance",
                 "cutefish-filemanager: external native desktop/file manager"):
         info += f"optdepend = {dep}\n"
+    if p.compositor_vulkan(meta):
+        info += "license = Apache-2.0\n"
+        info += "".join(f"optdepend = {dep}\n" for dep in sorted(p.COMPOSITOR_VULKAN_OPTDEPENDS))
     data = {".PKGINFO": info.encode(), ".BUILDINFO": b"fixture\n", ".MTREE": b"fixture\n",
             "etc/pam.d/lawn-auth": b"fixture pam\n",
             "usr/share/wayland-sessions/lawn.desktop": b"fixture session\n",
             "usr/share/licenses/lawn-compositor/LICENSE": b"fixture license\n",
             "usr/share/licenses/lawn-compositor/lawn-status-host-v1.xml": b"fixture protocol\n"}
+    if p.compositor_vulkan(meta):
+        data[p.COMPOSITOR_VULKAN_DESKTOP] = b"[Desktop Entry]\nName=Lawn (Vulkan)\nExec=/usr/bin/lawn-session --renderer=vulkan\n"
+        for name, _ in p.COMPOSITOR_VULKAN_NOTICES.values():
+            data["usr/share/licenses/lawn-compositor/" + name] = ("synthetic " + name + "\n").encode()
     modes, types = {}, {}
     for name in p.COMPOSITOR_ELFS:
         data[name] = b"\x7fELF\x02\x01\x01" + bytes(9) + struct.pack(
@@ -71,7 +78,11 @@ def compositor_fixture_payload(meta):
     return data, modes, types
 
 
-def fixture_compositor_policy(meta):
+def fixture_compositor_policy(meta, vulkan=False):
+    if vulkan:
+        # This fixture uses explicit synthetic license bytes under a temporary
+        # synthetic hash policy. Production constants are not weakened.
+        meta = {**meta, "compositor": {"profile": p.COMPOSITOR_VULKAN_PROFILE}}
     files, modes, types = compositor_fixture_payload(meta)
     layout = [f"{name}\t{'l' if name in types else 'f'}\t{modes.get(name, 0o644):04o}\t{p.COMPOSITOR_LINKS.get(name, '')}\n"
               for name in files]
@@ -80,9 +91,17 @@ def fixture_compositor_policy(meta):
     fixed = {name: hashlib.sha256(body).hexdigest() for name, body in files.items()
              if name not in types and name not in p.COMPOSITOR_META | p.COMPOSITOR_ELFS | p.COMPOSITOR_CATALOGS
              | set(p.COMPOSITOR_DESKTOPS) | {p.COMPOSITOR_FILE_SUMS}}
-    return {**{name: "a"*64 for name in p.COMPOSITOR_SOURCE_FILES},
+    policy = {**{name: "a"*64 for name in p.COMPOSITOR_SOURCE_FILES},
             "layout_sha256": hashlib.sha256("".join(sorted(layout)).encode()).hexdigest(),
             "fixed_payload_sha256": hashlib.sha256("".join(f"{name}\t{digest}\n" for name,digest in sorted(fixed.items())).encode()).hexdigest()}
+    if vulkan:
+        policy.update({name: "a"*64 for name in p.COMPOSITOR_VULKAN_SOURCE_FILES})
+        policy.update(p.COMPOSITOR_VULKAN_ARCHIVES)
+        policy.update({name: value[1] for name, value in p.COMPOSITOR_VULKAN_NOTICES.items()})
+        policy.update({"profile": p.COMPOSITOR_VULKAN_PROFILE, "feature_graph_sha256": "b"*64,
+                       "session_desktop_sha256": hashlib.sha256(files["usr/share/wayland-sessions/lawn.desktop"]).hexdigest(),
+                       "vulkan_desktop_sha256": hashlib.sha256(files[p.COMPOSITOR_VULKAN_DESKTOP]).hexdigest()})
+    return policy
 
 
 def make_package(path, name, mutate=None):
@@ -193,6 +212,8 @@ def make_candidate(root, name):
         (folder/"rust-version.txt").write_text("rustc 1.101.0 fixture\n")
         if "compositor" in meta:
             (folder/"compositor-build-receipt.tsv").write_text(p.compositor_receipt(meta))
+            if p.compositor_vulkan(meta):
+                (folder/"vulkan-package-smoke.txt").write_text(p.COMPOSITOR_VULKAN_SMOKE)
     info = {"run_id": 1, "job_id": 2, "artifact_id": 3,
             "build_head": meta["build_head"], "artifact": meta["artifact"], "artifact_digest": "sha256:"+"1"*64}
     return p.validate_artifact(folder, name, info)
@@ -675,13 +696,16 @@ def test_panel_after_dock(root, dock_site, panel_site, historical_base, home, fi
         test_compositor_after_panel(root, site, home, fingerprint)
 
 
-def test_compositor_after_panel(root, panel_site, home, fingerprint):
-    prep = root / "compositor-input"
+def test_compositor_after_panel(root, panel_site, home, fingerprint, generation=0):
+    vulkan = generation == 1
+    synthetic = "8" if vulkan else "9"
+    prep = root / ("compositor-vulkan-input" if vulkan else "compositor-input")
     prep.mkdir()
     base = prep / "base"
     shutil.copytree(panel_site, base)
     repo = base / "x86_64"
-    name, transition = "lawn-compositor", "lawn-compositor"
+    name = "lawn-compositor"
+    transition = "lawn-compositor-r1" if vulkan else name
     previous = copy.deepcopy(p.LAWN[name])
     archive = repo / p.filename(name)
     manifest = repo / "lawn-provenance.json"
@@ -692,23 +716,31 @@ def test_compositor_after_panel(root, panel_site, home, fingerprint):
               "base_provenance_signature_sha256": p.sha(Path(str(manifest) + ".sig")),
               "archive_sha256": p.sha(archive),
               "archive_signature_sha256": p.sha(Path(str(archive) + ".sig"))}
-    p.PLAN["compositor_upgrade"] = record
+    if vulkan:
+        p.PLAN.setdefault("subsequent_upgrades", {})[transition] = record
+    else:
+        p.PLAN["compositor_upgrade"] = record
     p.PLAN["active_upgrade"] = transition
-    new_meta = {**previous, "source": "9" * 40, "version": "0.1.1.r1.999999999999-1", "build_head": "9"*40}
-    new_meta["compositor"] = fixture_compositor_policy(new_meta)
+    new_meta = {**previous, "source": synthetic * 40,
+                "version": f"0.1.1.r{generation + 1}.{synthetic * 12}-1",
+                "build_head": synthetic * 40}
+    new_meta["compositor"] = fixture_compositor_policy(new_meta, vulkan)
     p.LAWN[name] = p.PACKAGES[name] = new_meta
     p.validate_transition(transition)
     assert p.upgrading_transition(digest) == transition
     for historical_transition, upgrade in p.upgrades().items():
         if historical_transition != transition:
             assert not p.upgrading_transition(upgrade["base_db_sha256"])
-    for wrong in (previous["version"], "0.1.0.r1.999999999999-1", "0.1.1.r1.aaaaaaaaaaaa-1"):
+    for wrong in (previous["version"], f"0.1.0.r1.{synthetic * 12}-1", "0.1.1.r1.aaaaaaaaaaaa-1"):
         with patch.dict(new_meta, {"version": wrong}):
             rejects(lambda: p.validate_transition(transition), "non-monotone or source-unbound compositor version")
     with patch.dict(new_meta, {"source": previous["source"]}):
         rejects(lambda: p.validate_transition(transition), "compositor source replay")
     old_catalog = p.base_catalog(digest)
-    assert set(p.retired_names(old_catalog)) == {"lawn-panel", "lawn-dock", "lawn-panel-r21", "lawn-panel-r22"}
+    expected_history = {"lawn-panel", "lawn-dock", "lawn-panel-r21", "lawn-panel-r22"}
+    if vulkan:
+        expected_history.add("lawn-compositor")
+    assert set(p.retired_names(old_catalog)) == expected_history
     old, oldfiles, prior = p.verify_base(base, digest)
     historical = {r: p.sha(repo / r) for generation in p.retired_names(old_catalog) for r in p.retired_paths(generation)}
     selected = {name: make_candidate(prep, name)}
@@ -739,6 +771,17 @@ def test_compositor_after_panel(root, panel_site, home, fingerprint):
         f[path] = b"rewritten protocol"
         f[p.COMPOSITOR_FILE_SUMS] = f[p.COMPOSITOR_FILE_SUMS].replace(before, hashlib.sha256(f[path]).hexdigest().encode())
     negative("changed fixed source even with recomputed stage hash", mutate_protocol)
+    if vulkan:
+        negative("Vulkan session absent", lambda f,m,t: f.pop(p.COMPOSITOR_VULKAN_DESKTOP))
+        negative("Vulkan session wrong Exec", lambda f,m,t: f.update({p.COMPOSITOR_VULKAN_DESKTOP: b"Exec=/usr/bin/lawn-session --login\n"}))
+        negative("Vulkan loader forced as runtime dependency", lambda f,m,t: f.update({".PKGINFO": f[".PKGINFO"] + b"depend = vulkan-icd-loader\n"}))
+        negative("Vulkan notice omitted", lambda f,m,t: f.pop("usr/share/licenses/lawn-compositor/" + next(iter(p.COMPOSITOR_VULKAN_NOTICES.values()))[0]))
+        proof = folder / "vulkan-package-smoke.txt"
+        saved_proof = proof.read_bytes()
+        proof.write_text("default only\n")
+        rejects(lambda: p.validate_artifact(folder, name, selected[name]), "missing real Vulkan smoke qualification")
+        proof.write_bytes(saved_proof)
+
     receipt = folder / "compositor-build-receipt.tsv"
     saved = receipt.read_bytes()
     receipt.write_bytes(saved+b"extra\tvalue\n")
@@ -750,9 +793,9 @@ def test_compositor_after_panel(root, panel_site, home, fingerprint):
         (prep/"selection.json").write_text(json.dumps(selection))
         rejects(lambda: p.prepared(prep), "compositor transition cannot replace Panel")
     (prep/"selection.json").write_text(json.dumps(selection))
-    site = root / "compositor-site"
+    site = root / ("compositor-vulkan-site" if vulkan else "compositor-site")
     args = type("Args", (), {"input": str(prep), "site": str(site)})()
-    os.environ["GITHUB_SHA"] = "9"*40
+    os.environ["GITHUB_SHA"] = synthetic * 40
     p.stage(args)
     result = site / "x86_64"
     new = result / p.filename(name)
@@ -772,32 +815,38 @@ def test_compositor_after_panel(root, panel_site, home, fingerprint):
         for f in (p.filename(component, old_catalog), p.filename(component, old_catalog)+".sig"):
             p.check_sha(result/f, p.sha(repo/f))
     for relative, expected in historical.items(): p.check_sha(result/relative, expected)
-    retired = p.retired_prefix(name)
+    retired = p.retired_prefix(transition)
     p.check_sha(result/retired/"lawn-provenance.json", p.sha(manifest))
     p.check_sha(result/retired/"lawn-provenance.json.sig", p.sha(Path(str(manifest)+".sig")))
-    assert json.loads((result/"lawn-provenance.json").read_text())["retired_compositor"] == p.retired_record(name)
-    for generation in p.retired_names(p.PACKAGES):
-        relative = result / p.retired_paths(generation)[-1]
+    assert json.loads((result/"lawn-provenance.json").read_text())[p.retired_key(transition)] == p.retired_record(transition)
+    for generation_name in p.retired_names(p.PACKAGES):
+        relative = result / p.retired_paths(generation_name)[-1]
         original = relative.read_bytes()
         relative.unlink()
-        rejects(lambda: p.verify_final(args), f"lost {generation} history")
+        rejects(lambda: p.verify_final(args), f"lost {generation_name} history")
         relative.write_bytes(original)
     def fixture_fetch(relative, dest):
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(site/relative, dest)
-    duplicate = type("Args", (), {"input": str(root/"compositor-auto-duplicate"), "base_db_sha256": "",
-        "automatic_run_id": "45", "automatic_head": "9"*40, "dock_run_id": "", "panel_run_id": "", "compositor_run_id": ""})()
+    duplicate = type("Args", (), {"input": str(root/("compositor-vulkan-auto-duplicate" if vulkan else "compositor-auto-duplicate")), "base_db_sha256": "",
+        "automatic_run_id": "45", "automatic_head": synthetic * 40, "dock_run_id": "", "panel_run_id": "", "compositor_run_id": ""})()
     with patch.object(p, "automatic_selection", return_value={name: "45"}), \
          patch.object(p, "fetch", side_effect=fixture_fetch), \
          patch.object(p, "emit_admission") as output, \
          patch.object(p, "download_artifact", side_effect=AssertionError("unexpected redownload")):
         p.prepare(duplicate)
         output.assert_called_once_with(False)
-    manual = type("Args", (), {"input": str(root/"compositor-manual-duplicate"), "base_db_sha256": after,
+    manual = type("Args", (), {"input": str(root/("compositor-vulkan-manual-duplicate" if vulkan else "compositor-manual-duplicate")), "base_db_sha256": after,
         "automatic_run_id": "", "automatic_head": "", "dock_run_id": "", "panel_run_id": "", "compositor_run_id": "45"})()
     with patch.object(p, "fetch", side_effect=fixture_fetch):
         rejects(lambda: p.prepare(manual), "same compositor version manual replay")
-    print("Compositor update fixture: strict native envelope and receipt, real vercmp/repo-add, five immutable retirement generations, unchanged active shell and Bundle, rollback/replay/tamper rejection passed.")
+    print(f"Compositor r{generation + 1} fixture: strict native envelope and receipt, real vercmp/repo-add, {len(p.retired_names(p.PACKAGES))} immutable retirement generations, unchanged active shell and Bundle, rollback/replay/tamper rejection passed.")
+    if not vulkan:
+        fixture_notices = {key: (name, hashlib.sha256(("synthetic " + name + "\n").encode()).hexdigest())
+                           for key, (name, _) in p.COMPOSITOR_VULKAN_NOTICES.items()}
+        with patch.object(p, "COMPOSITOR_VULKAN_NOTICES", fixture_notices):
+            test_compositor_after_panel(root, site, home, fingerprint, generation=1)
+
 
 
 def main():
