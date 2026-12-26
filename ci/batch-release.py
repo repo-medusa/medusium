@@ -216,7 +216,7 @@ def stage():
                           and (name not in old or filename!=old[name]['filename']), 'Unexpected package build')
                 p.verify_package(source,name)
                 meta=p.PACKAGES[name]
-                all_info[name]={k:meta[k] for k in ('source','version','toolkit','framework') if k in meta}
+                all_info[name]={k:meta[k] for k in ('source','version','toolkit','framework','license_profile') if k in meta}
                 all_info[name]['source_checks']={'result':'not-run','policy':'build-only'}
             else:
                 p.require(state in ('cached','fallback') and name in old
@@ -227,7 +227,7 @@ def stage():
                     known=prior[name]
                     p.require(known['filename']==filename and known['sha256']==old[name]['sha256'],
                               'Signed provenance differs from signed database')
-                    all_info[name]={k:known[k] for k in ('source','version','toolkit','framework','source_checks') if k in known}
+                    all_info[name]={k:known[k] for k in ('source','version','toolkit','framework','source_checks','license_profile') if k in known}
                     all_info[name]['version']=old[name]['version']
                 else:
                     p.check_sha(source,p.PLAN['bundle']['sha256'])

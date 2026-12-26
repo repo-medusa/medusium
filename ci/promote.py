@@ -576,6 +576,33 @@ COMPOSITOR_SOURCE_FILES = {"recipe_sha256": "packaging/arch/PKGBUILD", "cargo_lo
     "stage_script_sha256": "packaging/stage-package.sh", "verify_stage_sha256": "packaging/verify-stage.sh",
     "reference_assets_sha256": "packaging/reference-assets.tsv", "install_manifest_sha256": "packaging/install-manifest.tsv"}
 COMPOSITOR_VULKAN_PROFILE = "vulkan-compiled-gles-default"
+COMPOSITOR_GPL_PROFILE = "GPL-3.0-only"
+COMPOSITOR_GPL_NOTICE_SHA = "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+COMPOSITOR_CUTEFISH_NOTICE_SHA = "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba"
+
+
+def compositor_license_profile(meta):
+    # Missing field represents already-published legacy BSD/APSL packages.
+    profile = meta.get("license_profile", "BSD-3-Clause")
+    require(profile in {"BSD-3-Clause", COMPOSITOR_GPL_PROFILE}, "Unknown compositor license profile")
+    return profile
+
+
+def compositor_license_fields(meta):
+    fields = {"BSD-3-Clause", "MIT",
+              COMPOSITOR_GPL_PROFILE if compositor_license_profile(meta) == COMPOSITOR_GPL_PROFILE else "APSL-2.0"}
+    return fields | ({"Apache-2.0"} if compositor_vulkan(meta) else set())
+
+
+def verify_compositor_gpl_notices(hashes, meta):
+    if compositor_license_profile(meta) != COMPOSITOR_GPL_PROFILE:
+        return
+    prefix = "usr/share/licenses/lawn-compositor/"
+    require(hashes.get(prefix + "LICENSE") == COMPOSITOR_GPL_NOTICE_SHA
+            and hashes.get(prefix + "LICENSE.cutefish") == COMPOSITOR_CUTEFISH_NOTICE_SHA
+            and prefix + "LICENSE.apsl" not in hashes,
+            "Missing GPL text/retained Cutefish notice or obsolete APSL material")
+
 COMPOSITOR_VULKAN_SOURCE_FILES = {
     "cargo_manifest_sha256": "Cargo.toml",
     "vulkan_notices_script_sha256": "packaging/vulkan-notices.py",
@@ -627,8 +654,10 @@ def compositor_graph_digest(metadata):
     rows = sorted([packages[node["id"]]["name"], packages[node["id"]]["version"],
                    packages[node["id"]]["license"], sorted(node["features"])]
                   for node in metadata["resolve"]["nodes"])
-    require(["lawn-compositor", "0.1.0", "BSD-3-Clause", ["vulkan"]] in rows,
-            "Wrong compiled compositor feature graph")
+    require(any(row in rows for row in (
+        ["lawn-compositor", "0.1.0", "BSD-3-Clause", ["vulkan"]],
+        ["lawn-compositor", "0.1.0", COMPOSITOR_GPL_PROFILE, ["vulkan"]],
+    )), "Wrong compiled compositor feature graph")
     return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest()
 
 
@@ -667,8 +696,10 @@ def compositor_receipt(meta):
             "Incomplete pinned compositor package qualification")
     require(re.fullmatch(r"[0-9a-f]{40}", meta["source"]) and re.fullmatch(r"[0-9a-f]{40}", meta["toolkit"]),
             "Incomplete compositor source identities")
+    license_line = (f"license_profile\t{COMPOSITOR_GPL_PROFILE}\n"
+                    if compositor_license_profile(meta) == COMPOSITOR_GPL_PROFILE else "")
     return (f"lawn-compositor\t{meta['source']}\nlawn-toolkit\t{meta['toolkit']}\n"
-            + "".join(f"{key}\t{policy[key]}\n" for key in sorted(policy)))
+            + license_line + "".join(f"{key}\t{policy[key]}\n" for key in sorted(policy)))
 
 
 def compositor_layout_digest(layout):
@@ -692,8 +723,7 @@ def verify_compositor_package(path, info, meta):
         require(len(actual) == len(expected) and set(actual) == expected, f"Unexpected compositor {key} metadata")
     exact_fields("pkgbase", {"lawn-compositor"})
     exact_fields("depend", COMPOSITOR_DEPENDS)
-    exact_fields("license", {"BSD-3-Clause", "APSL-2.0", "MIT"} |
-                 ({"Apache-2.0"} if compositor_vulkan(meta) else set()))
+    exact_fields("license", compositor_license_fields(meta))
     exact_fields("backup", {"etc/pam.d/lawn-auth"})
     exact_fields("makedepend", {"rustup", "git", "pkgconf", "gettext", "desktop-file-utils", "wayland-protocols", "python"})
     exact_fields("optdepend", {"cutefish-core: existing shared system appearance, AppRuntime, policy agent and recorder",
@@ -784,6 +814,7 @@ def verify_compositor_package(path, info, meta):
                     "Wrong native Vulkan notice bytes")
     else:
         require(COMPOSITOR_VULKAN_DESKTOP not in hashes, "Unexpected Vulkan session in historical compositor profile")
+    verify_compositor_gpl_notices(hashes, meta)
     require(compositor_layout_digest(layout) == policy["layout_sha256"], "Unexpected compositor package layout")
     require(compositor_static_digest(hashes) == policy["fixed_payload_sha256"], "Altered fixed compositor assets/notices/PAM/desktop")
     require(manifest == {name: digest for name, digest in hashes.items()

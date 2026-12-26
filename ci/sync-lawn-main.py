@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import tomllib
 import time
 import urllib.parse
 
@@ -270,6 +271,12 @@ def compositor_snapshot_payload(meta):
                 fixed(target, entry)
         for entry in sorted(root.glob('LICENSE*')):
             if entry.is_file(): fixed(license_dir+entry.name, entry)
+        p.verify_compositor_gpl_notices(hashes, meta)
+        if p.compositor_license_profile(meta) == p.COMPOSITOR_GPL_PROFILE:
+            for removed in ('src/input/pointer_acceleration.rs', 'tests/fixtures/pointer_acceleration_cpp.tsv',
+                            'tests/fixtures/pointer_acceleration_oracle.cpp'):
+                require(not (root / removed).exists(), 'Obsolete APSL-derived source in GPL profile')
+
         for entry in sorted((root/'protocols').glob('*.xml')):
             fixed(license_dir+entry.name, entry)
         fixed(license_dir+'xwayland-shell-v1.xml', root/'packaging/xwayland-shell-v1.xml')
@@ -295,6 +302,14 @@ def build_metadata(name, old, source, proof, read=source_file):
     meta = copy.deepcopy(old)
     meta.update(source=source, version=next_version(old['version'], source), build_head=PLACEHOLDER, source_checks=proof)
     if name == 'lawn-compositor':
+        license_id = tomllib.loads(own('Cargo.toml').decode())['package']['license']
+        require(license_id in ('BSD-3-Clause', p.COMPOSITOR_GPL_PROFILE), 'Unsupported compositor license')
+        if license_id == p.COMPOSITOR_GPL_PROFILE:
+            meta['license_profile'] = license_id
+        else:
+            require(p.compositor_license_profile(old) != p.COMPOSITOR_GPL_PROFILE,
+                    'Compositor license downgrade requires explicit policy change')
+            meta.pop('license_profile', None)
         meta['toolkit'] = get_one(r'lawn-toolkit\s*=\s*\{[^\n]*rev\s*=\s*"([0-9a-f]{40})"', own('Cargo.toml'), 'Toolkit')
         # Source-only revisions can update all exact source file hashes. A new
         # feature graph / installed layout / fixed payload must still satisfy
@@ -315,7 +330,6 @@ def build_metadata(name, old, source, proof, read=source_file):
     native['gpui_patch_sha256'] = digest(own(f'patches/gpui-fast-linux-0.1.24-{kind}-native.patch'))
     lock = own('Cargo.lock')
     native['cargo_lock_sha256'] = digest(lock)
-    import tomllib
     packages = tomllib.loads(lock.decode())['package']
     base = [i for i in packages if i['name'] == 'gpui-base']
     require(not base or (len(base) == 1 and base[0]['version'] == '1.1.0' and base[0].get('checksum') == BASE_SHA),
