@@ -10,21 +10,21 @@
   },
   "lawn": {
     "lawn-compositor": {
-      "version": "0.1.1.r11.8838d141c456-1",
-      "source": "8838d141c456c87165015d89be49942a66c84aec",
+      "version": "0.1.1.r12.73e9efca5c7c-1",
+      "source": "73e9efca5c7c5e03713f748aff877572d89b0d2a",
       "toolkit": "6e6d8d84eb244cd2f2b67abc627f556a378a10b1",
       "workflow": ".github/workflows/build-packages.yml",
       "job": "build",
       "build_head": "MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED",
       "artifact": "lawn-compositor-preview-x86_64",
       "compositor": {
-        "recipe_sha256": "e5ff144505b35aea23e4ed05848daf32f40638c40e97e977049495e18347b9cf",
+        "recipe_sha256": "34e1ab364c385fcbf6b41c37c8aa3028b012995934a7f4fde5ba0d4811660866",
         "cargo_lock_sha256": "1da7f03a143e356aa75605bf0162486ffa7303345c9a9652eb1d2cebe15253dd",
         "stage_script_sha256": "f665e0e9884952d4817dd058a38fb2f5660641f405b5751321b3ba09f21f9e1f",
         "verify_stage_sha256": "55efd5ede55603fb0bfddd456d056201896f0df0f3b9937f45bbd9084112cac0",
         "reference_assets_sha256": "21de324c5ce3677e1d7e0b62f427654d44f11acc89d855ec2a535b041f9df80e",
-        "install_manifest_sha256": "cef4702ff759437d3b540ae9ec30a54f2b4dbac45a0e64cd88bba26d4c7ab89a",
-        "cargo_manifest_sha256": "553fb01912475662c40499e0d4380081a2bed95fe110193c8bfd96de77ec31d4",
+        "install_manifest_sha256": "b780cc13b9258d70280454d030e041929612f60bb0fb0cddd7cf83618b03a83c",
+        "cargo_manifest_sha256": "7c996b0308484a0024d924482035d53984e234497e896f5c8af84965cd8d4bae",
         "vulkan_notices_script_sha256": "e5adb91fbbdcb629e2c688bb75650ad802118f267fec630798722439c373ca2e",
         "renderer_profile_verifier_sha256": "08d3e262f0acc426e9d3b201a3462e7a6d1a51b2e9ade34e77d288d540779e11",
         "session_desktop_validator_sha256": "b9e906bcd856410c1ad2045609f19ebf071be5630a29fbfca495850265cc472f",
@@ -42,15 +42,16 @@
         "scopeguard_archive_sha256": "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49",
         "scopeguard_mit_sha256": "fb77f0a9c53e473abe5103c8632ef9f0f2874d4fb3f17cb2d8c661aab9cee9d7",
         "scopeguard_apache_sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-        "layout_sha256": "75f231ac4b3aeab91fdb8e3a8335a0018f368bdbee275ac6ae520ff49d6f0e3b",
-        "fixed_payload_sha256": "e679dcd7662b0f6b5d65dadb476afae821f618240ebec85350ee2cfe4b4f0560"
+        "layout_sha256": "9f652152b84c78cc8a3675486b6012990f48074bc97064e9b37854e1af91d332",
+        "fixed_payload_sha256": "4263b4430769b6af674e0d6de6f714c75a4f84751610992280a170848a650031"
       },
       "source_checks": {
-        "source": "8838d141c456c87165015d89be49942a66c84aec",
+        "source": "73e9efca5c7c5e03713f748aff877572d89b0d2a",
         "result": "not-run",
         "policy": "build-only"
       },
-      "integrated": true
+      "integrated": true,
+      "license_profile": "GPL-3.0-only"
     },
     "lawn-dock": {
       "version": "0.1.0.r7.2eaf24bba1d9-1",
