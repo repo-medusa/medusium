@@ -31,6 +31,60 @@ def sign(home, fingerprint, file):
     gpg(home, "--local-user", fingerprint+"!", "--detach-sign", str(file))
 
 
+def compositor_fixture_payload(meta):
+    """Data-only archive exercising all native admission categories, never
+    executed. The actual source-pinned content policy is separately tested
+    against the real signed predecessor and the exact changed protocol."""
+    info = (f"pkgname = lawn-compositor\npkgbase = lawn-compositor\npkgver = {meta['version']}\n"
+            "pkgdesc = fixture\narch = x86_64\nlicense = BSD-3-Clause\nlicense = APSL-2.0\nlicense = MIT\n"
+            "backup = etc/pam.d/lawn-auth\nxdata = pkgtype=pkg\n")
+    info += "".join(f"depend = {x}\n" for x in sorted(p.COMPOSITOR_DEPENDS))
+    info += "".join(f"makedepend = {x}\n" for x in "rustup git pkgconf gettext desktop-file-utils wayland-protocols python".split())
+    for dep in ("cutefish-core: existing shared system appearance, AppRuntime, policy agent and recorder",
+                "xdg-desktop-portal-cutefish: existing capture portal", "cutefish-icon-theme: original desktop icons",
+                "cutefish-wallpapers: default wallpaper", "cutefish-qt-plugins: compatible Qt appearance",
+                "cutefish-filemanager: external native desktop/file manager"):
+        info += f"optdepend = {dep}\n"
+    data = {".PKGINFO": info.encode(), ".BUILDINFO": b"fixture\n", ".MTREE": b"fixture\n",
+            "etc/pam.d/lawn-auth": b"fixture pam\n",
+            "usr/share/wayland-sessions/lawn.desktop": b"fixture session\n",
+            "usr/share/licenses/lawn-compositor/LICENSE": b"fixture license\n",
+            "usr/share/licenses/lawn-compositor/lawn-status-host-v1.xml": b"fixture protocol\n"}
+    modes, types = {}, {}
+    for name in p.COMPOSITOR_ELFS:
+        data[name] = b"\x7fELF\x02\x01\x01" + bytes(9) + struct.pack(
+            "<HHIQQQIHHHHHH", 3, 62, 1, 0x1000, 64, 0, 0, 64, 56, 1, 0, 0, 0) + bytes(56)
+        modes[name] = 0o755
+    for name in p.COMPOSITOR_CATALOGS:
+        data[name] = b"fixture catalogue\n"
+    for name, command in p.COMPOSITOR_DESKTOPS.items():
+        icon = "cutefish-overview" if name.endswith("overview.desktop") else "accessories-screenshot"
+        data[name] = (f"[Desktop Entry]\nType=Application\nName=Fixture\nExec={command}\n"
+                      f"OnlyShowIn=Cutefish;\nTerminal=false\nStartupNotify=false\nCategories=Utility;\nIcon={icon}\n").encode()
+    data[p.COMPOSITOR_FILE_SUMS] = "".join(
+        f"{hashlib.sha256(body).hexdigest()}  ./{name}\n"
+        for name, body in sorted(data.items()) if name not in p.COMPOSITOR_META).encode()
+    for name in p.COMPOSITOR_LINKS:
+        types[name] = tarfile.SYMTYPE
+        modes[name] = 0o777
+        data[name] = b""
+    return data, modes, types
+
+
+def fixture_compositor_policy(meta):
+    files, modes, types = compositor_fixture_payload(meta)
+    layout = [f"{name}\t{'l' if name in types else 'f'}\t{modes.get(name, 0o644):04o}\t{p.COMPOSITOR_LINKS.get(name, '')}\n"
+              for name in files]
+    # Explicit expected variable files are independently selected; a protocol
+    # or static notice mutation must fail even with a recomputed stage manifest.
+    fixed = {name: hashlib.sha256(body).hexdigest() for name, body in files.items()
+             if name not in types and name not in p.COMPOSITOR_META | p.COMPOSITOR_ELFS | p.COMPOSITOR_CATALOGS
+             | set(p.COMPOSITOR_DESKTOPS) | {p.COMPOSITOR_FILE_SUMS}}
+    return {**{name: "a"*64 for name in p.COMPOSITOR_SOURCE_FILES},
+            "layout_sha256": hashlib.sha256("".join(sorted(layout)).encode()).hexdigest(),
+            "fixed_payload_sha256": hashlib.sha256("".join(f"{name}\t{digest}\n" for name,digest in sorted(fixed.items())).encode()).hexdigest()}
+
+
 def make_package(path, name, mutate=None):
     with tempfile.TemporaryDirectory() as tmp:
         tar = Path(tmp)/"pkg.tar"
@@ -54,6 +108,8 @@ def make_package(path, name, mutate=None):
                 payload[f"usr/share/licenses/{name}/" + notice] = b"synthetic notice\n"
             for file in p.native_payload_files(name) - payload.keys():
                 payload[file] = b"synthetic payload\n"
+        if "compositor" in meta:
+            payload, modes, types = compositor_fixture_payload(meta)
         if "framework" in meta:
             tsv = f"{name}\t{meta['source']}\nlawn-toolkit\t{meta['toolkit']}\nlawn-framework\t{meta['framework']}\n"
             payload[f"usr/share/{name}/source-revisions.tsv"] = tsv.encode()
@@ -66,7 +122,7 @@ def make_package(path, name, mutate=None):
                 member.mode = modes.get(filename, 0o644)
                 if filename in types:
                     member.type = types[filename]
-                    member.linkname = "etc/forged-target"
+                    member.linkname = p.COMPOSITOR_LINKS.get(filename, "etc/forged-target")
                     member.size = 0
                 a.addfile(member, io.BytesIO(data))
         subprocess.run(["zstd", "-q", str(tar), "-o", str(path)], check=True)
@@ -135,6 +191,8 @@ def make_candidate(root, name):
         (folder/"lawn-compositor-source.txt").write_text(meta["source"]+"\n")
         (folder/"lawn-toolkit-source.txt").write_text(meta["toolkit"]+"\n")
         (folder/"rust-version.txt").write_text("rustc 1.101.0 fixture\n")
+        if "compositor" in meta:
+            (folder/"compositor-build-receipt.tsv").write_text(p.compositor_receipt(meta))
     info = {"run_id": 1, "job_id": 2, "artifact_id": 3,
             "build_head": meta["build_head"], "artifact": meta["artifact"], "artifact_digest": "sha256:"+"1"*64}
     return p.validate_artifact(folder, name, info)
@@ -176,7 +234,7 @@ def test_automatic_selection():
     print("Automatic event test: current main admitted; stale, PR, fork, failed, unknown workflow rejected.")
 
 
-def test_panel_upgrade(approved, support_original, follow_dock=False, follow_repeat=False, follow_again=False):
+def test_panel_upgrade(approved, support_original, follow_dock=False, follow_repeat=False, follow_again=False, follow_compositor=False):
     """Real repo-add/vercmp with an isolated replacement feed and test key.
     Fixture metadata deliberately differs from the live migration pin.
     """
@@ -325,10 +383,10 @@ def test_panel_upgrade(approved, support_original, follow_dock=False, follow_rep
             rejects(lambda: p.prepare(manual), "same-version manual replay")
         print("Panel upgrade fixture: strict real vercmp, signed old feed, archive/history preservation, unrelated metadata, rollback, replay and tamper rejection passed.")
         if follow_dock:
-            test_dock_after_panel(root, site, base, home, fingerprint, follow_repeat, follow_again)
+            test_dock_after_panel(root, site, base, home, fingerprint, follow_repeat, follow_again, follow_compositor)
 
 
-def test_dock_after_panel(root, panel_site, historical_base, home, fingerprint, follow_repeat=False, follow_again=False):
+def test_dock_after_panel(root, panel_site, historical_base, home, fingerprint, follow_repeat=False, follow_again=False, follow_compositor=False):
     """A second real repo-add promotion must carry the existing retired
     Panel byte-for-byte. The old Panel feed is no longer an admitted base.
     Synthetic Dock metadata exercises the strict native receipt policy and
@@ -478,10 +536,10 @@ def test_dock_after_panel(root, panel_site, historical_base, home, fingerprint, 
         rejects(lambda: p.prepare(manual), "same Dock version manual replay")
     print("Sequential Dock upgrade fixture: actual repo-add/vercmp, exact active transition, retained Panel history, Dock retirement, stale feed/replay and tamper checks passed.")
     if follow_repeat:
-        test_panel_after_dock(root, site, panel_site, historical_base, home, fingerprint, follow_again=follow_again)
+        test_panel_after_dock(root, site, panel_site, historical_base, home, fingerprint, follow_again=follow_again, follow_compositor=follow_compositor)
 
 
-def test_panel_after_dock(root, dock_site, panel_site, historical_base, home, fingerprint, follow_again=False, generation=21):
+def test_panel_after_dock(root, dock_site, panel_site, historical_base, home, fingerprint, follow_again=False, generation=21, follow_compositor=False):
     """Successive real repo-add/vercmp promotions must append each retired
     Panel generation while preserving all signed earlier Panel/Dock history."""
     assert generation in (21, 22)
@@ -612,7 +670,134 @@ def test_panel_after_dock(root, dock_site, panel_site, historical_base, home, fi
         rejects(lambda: p.prepare(manual), "same repeat Panel version manual replay")
     print(f"Repeated Panel r{generation} -> r{generation + 1} upgrade fixture: {len(p.retired_names(p.PACKAGES))} retirement generations immutable, exact base, no old-source/version replay, real repo-add/vercmp/signed final feed passed.")
     if follow_again:
-        test_panel_after_dock(root, site, panel_site, historical_base, home, fingerprint, generation=generation + 1)
+        test_panel_after_dock(root, site, panel_site, historical_base, home, fingerprint, generation=generation + 1, follow_compositor=follow_compositor)
+    elif follow_compositor:
+        test_compositor_after_panel(root, site, home, fingerprint)
+
+
+def test_compositor_after_panel(root, panel_site, home, fingerprint):
+    prep = root / "compositor-input"
+    prep.mkdir()
+    base = prep / "base"
+    shutil.copytree(panel_site, base)
+    repo = base / "x86_64"
+    name, transition = "lawn-compositor", "lawn-compositor"
+    previous = copy.deepcopy(p.LAWN[name])
+    archive = repo / p.filename(name)
+    manifest = repo / "lawn-provenance.json"
+    digest = p.sha(repo / "medusium.db")
+    record = {"previous": previous, "base_db_sha256": digest,
+              "base_files_sha256": p.sha(repo / "medusium.files"),
+              "base_provenance_sha256": p.sha(manifest),
+              "base_provenance_signature_sha256": p.sha(Path(str(manifest) + ".sig")),
+              "archive_sha256": p.sha(archive),
+              "archive_signature_sha256": p.sha(Path(str(archive) + ".sig"))}
+    p.PLAN["compositor_upgrade"] = record
+    p.PLAN["active_upgrade"] = transition
+    new_meta = {**previous, "source": "9" * 40, "version": "0.1.1.r1.999999999999-1", "build_head": "9"*40}
+    new_meta["compositor"] = fixture_compositor_policy(new_meta)
+    p.LAWN[name] = p.PACKAGES[name] = new_meta
+    p.validate_transition(transition)
+    assert p.upgrading_transition(digest) == transition
+    for historical_transition, upgrade in p.upgrades().items():
+        if historical_transition != transition:
+            assert not p.upgrading_transition(upgrade["base_db_sha256"])
+    for wrong in (previous["version"], "0.1.0.r1.999999999999-1", "0.1.1.r1.aaaaaaaaaaaa-1"):
+        with patch.dict(new_meta, {"version": wrong}):
+            rejects(lambda: p.validate_transition(transition), "non-monotone or source-unbound compositor version")
+    with patch.dict(new_meta, {"source": previous["source"]}):
+        rejects(lambda: p.validate_transition(transition), "compositor source replay")
+    old_catalog = p.base_catalog(digest)
+    assert set(p.retired_names(old_catalog)) == {"lawn-panel", "lawn-dock", "lawn-panel-r21", "lawn-panel-r22"}
+    old, oldfiles, prior = p.verify_base(base, digest)
+    historical = {r: p.sha(repo / r) for generation in p.retired_names(old_catalog) for r in p.retired_paths(generation)}
+    selected = {name: make_candidate(prep, name)}
+    folder = prep / "incoming" / name
+    pkg = folder / p.filename(name)
+    sums = folder / "SHA256SUMS"
+    valid = pkg.read_bytes(), sums.read_bytes()
+    def negative(label, mutate):
+        pkg.unlink()
+        make_package(pkg, name, mutate)
+        sums.write_text(f"{p.sha(pkg)}  ./{pkg.name}\n")
+        rejects(lambda: p.validate_artifact(folder, name, selected[name]), label)
+        pkg.write_bytes(valid[0])
+        sums.write_bytes(valid[1])
+    helper = "usr/libexec/lawn-compositor/cutefish-auth-helper"
+    negative("missing helper", lambda f,m,t: f.pop(helper))
+    negative("setuid helper", lambda f,m,t: m.update({helper: 0o4755}))
+    negative("unexpected install script", lambda f,m,t: f.update({".INSTALL": b"unapproved"}))
+    negative("xauth still required", lambda f,m,t: f.update({".PKGINFO": f[".PKGINFO"] + b"depend = xorg-xauth\n"}))
+    negative("wrong license", lambda f,m,t: f.update({".PKGINFO": f[".PKGINFO"].replace(b"license = APSL-2.0\n", b"")}))
+    negative("foreign symlink", lambda f,m,t: t.update({helper: tarfile.SYMTYPE}))
+    negative("unsafe desktop exec", lambda f,m,t: f.update({"usr/share/lawn-compositor/applications/cutefish-screenshot.desktop":
+             f["usr/share/lawn-compositor/applications/cutefish-screenshot.desktop"].replace(b"Exec=", b"Exec=/bin/false #")}))
+    negative("incomplete stage manifest", lambda f,m,t: f.update({p.COMPOSITOR_FILE_SUMS: b"0"*64 + b"  ./fake\n"}))
+    def mutate_protocol(f,m,t):
+        path = "usr/share/licenses/lawn-compositor/lawn-status-host-v1.xml"
+        before = hashlib.sha256(f[path]).hexdigest().encode()
+        f[path] = b"rewritten protocol"
+        f[p.COMPOSITOR_FILE_SUMS] = f[p.COMPOSITOR_FILE_SUMS].replace(before, hashlib.sha256(f[path]).hexdigest().encode())
+    negative("changed fixed source even with recomputed stage hash", mutate_protocol)
+    receipt = folder / "compositor-build-receipt.tsv"
+    saved = receipt.read_bytes()
+    receipt.write_bytes(saved+b"extra\tvalue\n")
+    rejects(lambda: p.validate_artifact(folder, name, selected[name]), "changed source receipt")
+    receipt.write_bytes(saved)
+    selection = {"base_db_sha256": digest, "selected": selected}
+    (prep/"selection.json").write_text(json.dumps(selection))
+    with patch.dict(selected, {"lawn-panel": prior["lawn-panel"]}):
+        (prep/"selection.json").write_text(json.dumps(selection))
+        rejects(lambda: p.prepared(prep), "compositor transition cannot replace Panel")
+    (prep/"selection.json").write_text(json.dumps(selection))
+    site = root / "compositor-site"
+    args = type("Args", (), {"input": str(prep), "site": str(site)})()
+    os.environ["GITHUB_SHA"] = "9"*40
+    p.stage(args)
+    result = site / "x86_64"
+    new = result / p.filename(name)
+    sign(home, fingerprint, new)
+    repo_add(result, new.name)
+    alias_and_sign(result, home, fingerprint)
+    sign(home, fingerprint, result/"lawn-provenance.json")
+    for alias in ("medusium.db", "medusium.files"):
+        shutil.copyfile(result/(alias+".sig"), result/(alias+".tar.gz.sig"))
+    p.verify_final(args)
+    after = p.sha(result/"medusium.db")
+    db, files, provenance = p.verify_base(site, after)
+    for component in old:
+        if component != name:
+            assert db[component] == old[component] and files[component] == oldfiles[component]
+            if component in prior: assert provenance[component] == prior[component]
+        for f in (p.filename(component, old_catalog), p.filename(component, old_catalog)+".sig"):
+            p.check_sha(result/f, p.sha(repo/f))
+    for relative, expected in historical.items(): p.check_sha(result/relative, expected)
+    retired = p.retired_prefix(name)
+    p.check_sha(result/retired/"lawn-provenance.json", p.sha(manifest))
+    p.check_sha(result/retired/"lawn-provenance.json.sig", p.sha(Path(str(manifest)+".sig")))
+    assert json.loads((result/"lawn-provenance.json").read_text())["retired_compositor"] == p.retired_record(name)
+    for generation in p.retired_names(p.PACKAGES):
+        relative = result / p.retired_paths(generation)[-1]
+        original = relative.read_bytes()
+        relative.unlink()
+        rejects(lambda: p.verify_final(args), f"lost {generation} history")
+        relative.write_bytes(original)
+    def fixture_fetch(relative, dest):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(site/relative, dest)
+    duplicate = type("Args", (), {"input": str(root/"compositor-auto-duplicate"), "base_db_sha256": "",
+        "automatic_run_id": "45", "automatic_head": "9"*40, "dock_run_id": "", "panel_run_id": "", "compositor_run_id": ""})()
+    with patch.object(p, "automatic_selection", return_value={name: "45"}), \
+         patch.object(p, "fetch", side_effect=fixture_fetch), \
+         patch.object(p, "emit_admission") as output, \
+         patch.object(p, "download_artifact", side_effect=AssertionError("unexpected redownload")):
+        p.prepare(duplicate)
+        output.assert_called_once_with(False)
+    manual = type("Args", (), {"input": str(root/"compositor-manual-duplicate"), "base_db_sha256": after,
+        "automatic_run_id": "", "automatic_head": "", "dock_run_id": "", "panel_run_id": "", "compositor_run_id": "45"})()
+    with patch.object(p, "fetch", side_effect=fixture_fetch):
+        rejects(lambda: p.prepare(manual), "same compositor version manual replay")
+    print("Compositor update fixture: strict native envelope and receipt, real vercmp/repo-add, five immutable retirement generations, unchanged active shell and Bundle, rollback/replay/tamper rejection passed.")
 
 
 def main():
@@ -622,6 +807,10 @@ def main():
     approved_dock = p.PLAN.pop("dock_upgrade", None)
     p.PLAN.pop("active_upgrade", None)
     approved_repeat = p.PLAN.pop("subsequent_upgrades", None)
+    approved_compositor = p.PLAN.pop("compositor_upgrade", None)
+    if approved_compositor:
+        previous_compositor = copy.deepcopy(approved_compositor["previous"])
+        p.LAWN["lawn-compositor"] = p.PACKAGES["lawn-compositor"] = previous_compositor
     if approved_repeat:
         previous_panel = copy.deepcopy(approved_repeat["lawn-panel-r21"]["previous"])
         p.LAWN["lawn-panel"] = p.PACKAGES["lawn-panel"] = previous_panel
@@ -744,7 +933,8 @@ def main():
             print("Promotion fixture: live base signatures, admission, immutable ZIP and retained staging passed.")
     if approved and not published:
         test_panel_upgrade(approved, support_original, follow_dock=approved_dock is not None,
-                           follow_repeat=approved_repeat is not None, follow_again=bool(approved_repeat and "lawn-panel-r22" in approved_repeat))
+                           follow_repeat=approved_repeat is not None, follow_again=bool(approved_repeat and "lawn-panel-r22" in approved_repeat),
+                           follow_compositor=approved_compositor is not None)
 
 
 if __name__ == "__main__":

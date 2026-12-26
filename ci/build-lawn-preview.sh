@@ -12,8 +12,21 @@ export LAWN_SOURCE_COMMIT="$source_commit"
 pacman -Syu --needed --noconfirm \
     base-devel git rustup pkgconf gettext desktop-file-utils wayland-protocols python \
     libdrm mesa libglvnd wayland libxkbcommon libinput seatd libxcb icu \
-    fontconfig freetype2 harfbuzz pam systemd-libs xorg-xwayland xorg-xauth dbus \
+    fontconfig freetype2 harfbuzz pam systemd-libs xorg-xwayland dbus \
     noto-fonts noto-fonts-cjk noto-fonts-emoji wayland-utils xorg-xkbcomp xkeyboard-config
+# Read the reviewed version separately from the upstream CLI version.
+# Legacy raw Git suffixes are not monotonic under pacman vercmp.
+# Cross-check plan/source before starting the expensive build.
+version=$(python3 -B - "$source_commit" <<'PYVERSION'
+import json, re, sys
+from pathlib import Path
+meta = json.loads(Path("/src/ci/promotion-plan.json").read_text())["lawn"]["lawn-compositor"]
+assert meta["source"] == sys.argv[1]
+version = meta["version"]
+assert re.fullmatch(r"0\.1\.1\.r[1-9][0-9]*\." + sys.argv[1][:12] + r"-[1-9][0-9]*", version)
+print(version)
+PYVERSION
+)
 pkg-config --atleast-version=1.23 wayland-server
 pkg-config --atleast-version=1.23 libinput
 pkg-config --exists icu-uc
@@ -29,15 +42,35 @@ runuser -u builder -- bash -ec '
     git -C /build/upstream fetch --depth=1 origin "$2"
     git -C /build/upstream checkout --detach FETCH_HEAD
     [[ $(git -C /build/upstream rev-parse HEAD) == "$2" ]]
+    # Receipt reflects the unmodified pinned source, not the packaging
+    # adaptation. The signer independently checks the exact receipt.
+    PYTHONPATH=/src/ci python3 -B - <<"PYRECEIPT"
+import promote as p
+from pathlib import Path
+meta = p.LAWN["lawn-compositor"]
+for key, relative in p.COMPOSITOR_SOURCE_FILES.items():
+    p.check_sha(Path("/build/upstream") / relative, meta["compositor"][key])
+print(p.compositor_receipt(meta), end="", file=open("/build/compositor-build-receipt.tsv", "w"))
+PYRECEIPT
     cp /build/upstream/packaging/arch/PKGBUILD /build/recipe/PKGBUILD
     # Arch Extra currently ships Rust 1.100; the upstream validation and
     # source recipe require >=1.101. Install the exact validated rustup
     # toolchain, and declare its actual Arch build dependency. Do not bypass
     # pacman/makepkg dependency checks or use the testing repositories.
-    python3 - <<"PYRECIPE"
+    python3 - "$3" <<"PYRECIPE"
 from pathlib import Path
+import re, sys
 p = Path("/build/recipe/PKGBUILD")
 s = p.read_text()
+# Deliberate package-only monotonic version adaptation. No source code
+# or declared runtime dependencies are changed.
+version, rel = sys.argv[1].rsplit("-", 1)
+assert re.fullmatch(r"0\.1\.1\.r[1-9][0-9]*\.[0-9a-f]{12}", version)
+assert s.count("pkgver=0.1.0\n") == s.count("pkgrel=1\n") == 1
+s = s.replace("pkgver=0.1.0\n", f"pkgver={version}\n").replace("pkgrel=1\n", f"pkgrel={rel}\n")
+old_pkgver = "  printf \x270.1.0.r%s\x27 \"$(git rev-parse --short=12 HEAD)\""
+assert s.count(old_pkgver) == 1
+s = s.replace(old_pkgver, "  printf \x27%s\x27 \x27" + version + "\x27")
 old = "\x27rust>=1.101\x27"
 assert s.count(old) == 1, "Unexpected upstream Rust requirement"
 s = s.replace(old, "\x27rustup\x27")
@@ -66,17 +99,25 @@ PYRECIPE
     # Keep the real build and archive/native-negative/headless smoke below.
     makepkg --noconfirm --cleanbuild --clean --log --nocheck
     makepkg --printsrcinfo > .SRCINFO
-' -- "$source_url" "$source_commit"
+' -- "$source_url" "$source_commit" "$version"
 mapfile -t packages < <(find /build/recipe -maxdepth 1 -type f -name 'lawn-compositor-*.pkg.tar.zst')
 [[ ${#packages[@]} == 1 ]]
 pkg=${packages[0]}
-expected="lawn-compositor-0.1.0.r${source_commit:0:12}-1-x86_64.pkg.tar.zst"
+expected="lawn-compositor-$version-x86_64.pkg.tar.zst"
 [[ $(basename "$pkg") == "$expected" ]]
 # Verify the finished pacman archive, not only the upstream stage.
 mkdir /unpacked
 bsdtar -xf "$pkg" -C /unpacked
 grep -qx 'pkgname = lawn-compositor' /unpacked/.PKGINFO
-grep -qx "pkgver = 0.1.0.r${source_commit:0:12}-1" /unpacked/.PKGINFO
+grep -qx "pkgver = $version" /unpacked/.PKGINFO
+# Independent publisher's structural, fixed-source and content checks also
+# run in this unsigned lane before the artifact leaves the build worker.
+PYTHONPATH=/src/ci python3 -B - "$pkg" <<'PYCHECK'
+import promote as p
+from pathlib import Path
+import sys
+p.verify_package(Path(sys.argv[1]), "lawn-compositor")
+PYCHECK
 grep -qx 'arch = x86_64' /unpacked/.PKGINFO
 bash /build/upstream/packaging/verify-stage.sh /unpacked
 # No privileged auth helper or host session is exercised. This tests
@@ -91,3 +132,4 @@ printf '%s\n' 'UNSIGNED EXPERIMENTAL CANDIDATE: locked Arch release build, archi
 (cd /out && sha256sum ./*.pkg.tar.zst > SHA256SUMS)
 pacman -Q > /out/build-packages.txt
 install -m644 /build/rust-version.txt /out/rust-version.txt
+install -m644 /build/compositor-build-receipt.tsv /out/compositor-build-receipt.tsv

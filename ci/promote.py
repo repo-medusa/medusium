@@ -60,7 +60,7 @@ def directory(name, catalog=None):
 def component_for(transition):
     # Legacy transition IDs remain unchanged. Every later ID includes the
     # explicitly numbered previous release, not an ambient source or path.
-    require(re.fullmatch(r"lawn-(?:panel|dock)(?:-r[1-9][0-9]*)?", transition) is not None,
+    require(re.fullmatch(r"lawn-(?:panel|dock|compositor)(?:-r[1-9][0-9]*)?", transition) is not None,
             "Unknown retirement generation")
     return transition.split("-r", 1)[0]
 
@@ -69,7 +69,7 @@ def upgrades():
     # Retain the first Panel/Dock plans as-is; append later generations.
     # Exactly one explicit migration ID may admit its pinned previous feed.
     result = {name: PLAN[key] for name, key in (("lawn-panel", "panel_upgrade"),
-              ("lawn-dock", "dock_upgrade")) if key in PLAN}
+              ("lawn-dock", "dock_upgrade"), ("lawn-compositor", "compositor_upgrade")) if key in PLAN}
     for transition, upgrade in PLAN.get("subsequent_upgrades", {}).items():
         component_for(transition)
         match = re.fullmatch(r"lawn-(?:panel|dock)-r([1-9][0-9]*)", transition)
@@ -130,14 +130,18 @@ def validate_transition(transition):
                        if component_for(generation) == name}
     require(re.fullmatch(r"[0-9a-f]{40}", new["source"]) and new["source"] not in retired_sources,
             "A distinct tested source commit must be pinned (no retired-source replay)")
-    require(re.fullmatch(r"0\.1\.0\.r[0-9]+\.[0-9a-f]{12}-[1-9][0-9]*", new["version"])
+    version_prefix = r"0\.1\.1" if name == "lawn-compositor" else r"0\.1\.0"
+    require(re.fullmatch(version_prefix + r"\.r[1-9][0-9]*\.[0-9a-f]{12}-[1-9][0-9]*", new["version"])
             and new["version"].rsplit(".", 1)[-1].split("-")[0] == new["source"][:12],
             "Version must bind the approved source and monotone release sequence")
     require(command("docker", "run", "--rm", "--network", "none", "archlinux:base",
                     "vercmp", new["version"], old["version"]).strip() == "1",
             "Approved version must strictly exceed the previous version")
     # A source hash alone must never admit a generic/unqualified replacement.
-    native_receipts(new, name)
+    if name == "lawn-compositor":
+        compositor_receipt(new)
+    else:
+        native_receipts(new, name)
 
 
 def retired_key(transition):
@@ -328,6 +332,9 @@ def verify_package(path, name, catalog=None):
     native = catalog[name].get("native")
     if native:
         verify_native_shell(path, info, catalog[name], name)
+    if "compositor" in catalog[name]:
+        require(name == "lawn-compositor", "Unexpected compositor profile owner")
+        verify_compositor_package(path, info, catalog[name])
 
 
 PANEL_RUNTIME_DEPENDS = frozenset("glibc libgcc wayland libxkbcommon libxkbcommon-x11 libxcb libx11 "
@@ -451,6 +458,145 @@ def verify_native_shell(path, info, meta, component):
     require(files == regular, f"Incomplete native {component} payload")
 
 
+COMPOSITOR_RECEIPT_KEYS = frozenset({"recipe_sha256", "cargo_lock_sha256", "stage_script_sha256",
+    "verify_stage_sha256", "reference_assets_sha256", "install_manifest_sha256",
+    "layout_sha256", "fixed_payload_sha256"})
+COMPOSITOR_SOURCE_FILES = {"recipe_sha256": "packaging/arch/PKGBUILD", "cargo_lock_sha256": "Cargo.lock",
+    "stage_script_sha256": "packaging/stage-package.sh", "verify_stage_sha256": "packaging/verify-stage.sh",
+    "reference_assets_sha256": "packaging/reference-assets.tsv", "install_manifest_sha256": "packaging/install-manifest.tsv"}
+COMPOSITOR_DEPENDS = frozenset("libdrm mesa libglvnd wayland libxkbcommon libinput seatd libxcb icu fontconfig freetype2 harfbuzz pam systemd-libs xorg-xwayland dbus noto-fonts noto-fonts-cjk noto-fonts-emoji".split())
+COMPOSITOR_ELFS = frozenset({"usr/bin/lawn-compositor", "usr/bin/lawn-session",
+    "usr/libexec/lawn-compositor/cutefish-auth-helper", "usr/lib/lawn-compositor/bin/cutefish-displayctl",
+    "usr/lib/lawn-compositor/bin/cutefish-screenshot"})
+COMPOSITOR_LINKS = {"usr/bin/lawn-displayctl": "../lib/lawn-compositor/bin/cutefish-displayctl",
+    "usr/bin/lawn-screenshot": "../lib/lawn-compositor/bin/cutefish-screenshot",
+    **{f"usr/share/lawn-compositor/shell/controlcenter/{tone}/network-wired-symbolic.svg":
+       f"../../menubar/{tone}/network-wired-symbolic.svg" for tone in ("dark", "light")}}
+COMPOSITOR_META = frozenset({".PKGINFO", ".BUILDINFO", ".MTREE"})
+COMPOSITOR_FILE_SUMS = "usr/share/lawn-compositor/package-files.sha256"
+COMPOSITOR_DESKTOPS = {"usr/share/lawn-compositor/applications/cutefish-overview.desktop":
+    "dbus-send --session --type=method_call --dest=org.cutefish.Shortcuts1 /org/cutefish/Shortcuts1 org.cutefish.Shortcuts1.performAction string:toggle-overview",
+    "usr/share/lawn-compositor/applications/cutefish-screenshot.desktop":
+    "dbus-send --session --type=method_call --dest=org.cutefish.Screenshot /Screenshot org.cutefish.Screenshot.startCaptureMode"}
+COMPOSITOR_CATALOGS = frozenset(f"usr/share/lawn-compositor/locale/{lang}/LC_MESSAGES/cutefish-compositor.mo" for lang in PANEL_LOCALES)
+
+
+def compositor_receipt(meta):
+    policy = meta.get("compositor", {})
+    require(set(policy) == COMPOSITOR_RECEIPT_KEYS and all(HEX.fullmatch(v) for v in policy.values()),
+            "Incomplete pinned compositor package qualification")
+    require(re.fullmatch(r"[0-9a-f]{40}", meta["source"]) and re.fullmatch(r"[0-9a-f]{40}", meta["toolkit"]),
+            "Incomplete compositor source identities")
+    return (f"lawn-compositor\t{meta['source']}\nlawn-toolkit\t{meta['toolkit']}\n"
+            + "".join(f"{key}\t{policy[key]}\n" for key in sorted(policy)))
+
+
+def compositor_layout_digest(layout):
+    return hashlib.sha256("".join(sorted(layout)).encode()).hexdigest()
+
+
+def compositor_static_digest(hashes):
+    variable = COMPOSITOR_META | COMPOSITOR_ELFS | COMPOSITOR_CATALOGS | set(COMPOSITOR_DESKTOPS) | {COMPOSITOR_FILE_SUMS}
+    return compositor_layout_digest(f"{name}\t{digest}\n" for name, digest in hashes.items() if name not in variable)
+
+
+def verify_compositor_package(path, info, meta):
+    # Independent signing admission: real executable envelopes, exact fixed
+    # source bytes, stage digest coverage, scoped symlinks. Never extract or
+    # execute a package on the signer. Layout is pinned from an actual source
+    # stage and may change only with an explicit reviewed policy update.
+    compositor_receipt(meta)
+    policy = meta["compositor"]
+    def exact_fields(key, expected):
+        actual = re.findall(rf"^{key} = (.*)$", info, re.M)
+        require(len(actual) == len(expected) and set(actual) == expected, f"Unexpected compositor {key} metadata")
+    exact_fields("pkgbase", {"lawn-compositor"})
+    exact_fields("depend", COMPOSITOR_DEPENDS)
+    exact_fields("license", {"BSD-3-Clause", "APSL-2.0", "MIT"})
+    exact_fields("backup", {"etc/pam.d/lawn-auth"})
+    exact_fields("makedepend", {"rustup", "git", "pkgconf", "gettext", "desktop-file-utils", "wayland-protocols", "python"})
+    exact_fields("optdepend", {"cutefish-core: existing shared system appearance, AppRuntime, policy agent and recorder",
+        "xdg-desktop-portal-cutefish: existing capture portal", "cutefish-icon-theme: original desktop icons",
+        "cutefish-wallpapers: default wallpaper", "cutefish-qt-plugins: compatible Qt appearance",
+        "cutefish-filemanager: external native desktop/file manager"})
+    exact_fields("xdata", {"pkgtype=pkg"})
+    for key in ("replaces", "conflict", "provides", "install"):
+        require(not re.search(rf"^{key} =", info, re.M), f"Unexpected compositor {key}")
+    layout, seen, hashes, links, elfs = [], set(), {}, {}, set()
+    manifest = None
+    total = 0
+    with subprocess.Popen(["zstd", "-dc", "--", str(path)], stdout=subprocess.PIPE) as process:
+        with tarfile.open(fileobj=process.stdout, mode="r|", ignore_zeros=True) as archive:
+            for member in archive:
+                name = member.name.rstrip("/")
+                require(re.fullmatch(r"[A-Za-z0-9._/+@-]+", name) and not name.startswith("/")
+                        and all(part not in ("", ".", "..") for part in name.split("/"))
+                        and name not in seen and member.uid == member.gid == 0 and not member.pax_headers,
+                        "Unsafe, duplicate or non-root-owned compositor payload")
+                seen.add(name)
+                kind = "d" if member.isdir() else "l" if member.issym() else "f"
+                target = member.linkname if kind == "l" else ""
+                layout.append(f"{name}\t{kind}\t{member.mode:04o}\t{target}\n")
+                if kind == "d":
+                    require(member.mode == 0o755, "Unexpected compositor directory mode")
+                    continue
+                if kind == "l":
+                    require(COMPOSITOR_LINKS.get(name) == target and member.mode == 0o777, "Unexpected compositor symlink")
+                    links[name] = target
+                    continue
+                require(member.type in (tarfile.REGTYPE, tarfile.AREGTYPE), "Unexpected compositor special payload")
+                require(member.mode == (0o755 if name in COMPOSITOR_ELFS else 0o644), "Unexpected compositor file mode")
+                total += member.size
+                require(member.size > 0 and total <= 256 * 1024**2, "Empty or excessive compositor payload")
+                stream = archive.extractfile(member)
+                hasher = hashlib.sha256()
+                if name in COMPOSITOR_ELFS:
+                    header = stream.read(64)
+                    verify_native_elf(header, member.size, name)
+                    hasher.update(header)
+                    elfs.add(name)
+                elif name in COMPOSITOR_DESKTOPS:
+                    require(member.size < 1024**2, "Excessive desktop entry")
+                    body = stream.read()
+                    hasher.update(body)
+                    # Localized text is generated by msgfmt; the command and
+                    # role cannot be replaced by the generated payload.
+                    from configparser import ConfigParser
+                    desktop = ConfigParser(interpolation=None, strict=True)
+                    desktop.optionxform = str
+                    desktop.read_string(body.decode("utf-8"))
+                    require(not desktop.defaults() and desktop.sections() == ["Desktop Entry"], "Unexpected desktop sections")
+                    entry = desktop["Desktop Entry"]
+                    require(entry.get("Type") == "Application" and entry.get("Exec") == COMPOSITOR_DESKTOPS[name]
+                            and entry.get("OnlyShowIn") == "Cutefish;" and entry.get("Terminal") == "false"
+                            and entry.get("StartupNotify") == "false" and entry.get("Categories") == "Utility;"
+                            and entry.get("Icon") == ("cutefish-overview" if name.endswith("overview.desktop") else "accessories-screenshot")
+                            and all(re.fullmatch(r"(?:Name|Comment|Keywords)(?:\[[^\]\r\n]+\])?|Type|Icon|Exec|Terminal|StartupNotify|Categories|OnlyShowIn", key)
+                                    for key in entry), "Unexpected private desktop action")
+                elif name == COMPOSITOR_FILE_SUMS:
+                    require(member.size < 1024**2, "Excessive compositor stage manifest")
+                    body = stream.read()
+                    hasher.update(body)
+                    manifest = {}
+                    for line in body.decode("utf-8").splitlines():
+                        match = re.fullmatch(r"([0-9a-f]{64})  \./(.+)", line)
+                        require(match is not None and match[2] not in manifest, "Malformed compositor stage manifest")
+                        manifest[match[2]] = match[1]
+                while data := stream.read(1024 * 1024):
+                    hasher.update(data)
+                hashes[name] = hasher.hexdigest()
+        require(process.wait() == 0, "Invalid compositor compressed payload")
+    require(elfs == COMPOSITOR_ELFS and links == COMPOSITOR_LINKS and COMPOSITOR_META <= hashes.keys()
+            and COMPOSITOR_CATALOGS <= hashes.keys() and set(COMPOSITOR_DESKTOPS) <= hashes.keys()
+            and {"etc/pam.d/lawn-auth", "usr/share/wayland-sessions/lawn.desktop"} <= hashes.keys(),
+            "Missing mandatory compositor binaries/metadata/catalogues")
+    require(compositor_layout_digest(layout) == policy["layout_sha256"], "Unexpected compositor package layout")
+    require(compositor_static_digest(hashes) == policy["fixed_payload_sha256"], "Altered fixed compositor assets/notices/PAM/desktop")
+    require(manifest == {name: digest for name, digest in hashes.items()
+                        if name not in COMPOSITOR_META and name != COMPOSITOR_FILE_SUMS},
+            "Incomplete or altered compositor stage manifest")
+
+
 def verify_repo_packages(repo, db, verifier, catalog=None):
     for name, metadata in db.items():
         pkg = repo / filename(name, catalog)
@@ -467,8 +613,9 @@ def archive_names(meta):
     if "framework" in meta:
         return {"SRCINFO", "SHA256SUMS", "source-revisions.tsv", "shared-libraries.txt",
                 "QUALIFICATION.txt", "build-packages.txt"}
-    return {"SRCINFO", "SHA256SUMS", "lawn-compositor-source.txt", "lawn-toolkit-source.txt",
-            "QUALIFICATION.txt", "build-packages.txt", "rust-version.txt"}
+    return ({"SRCINFO", "SHA256SUMS", "lawn-compositor-source.txt", "lawn-toolkit-source.txt",
+             "QUALIFICATION.txt", "build-packages.txt", "rust-version.txt"}
+            | ({"compositor-build-receipt.tsv"} if "compositor" in meta else set()))
 
 
 def package_sums(repo, db, catalog=None):
@@ -501,6 +648,7 @@ def verify_prior_provenance(repo, db, verifier, obtain=None, catalog=None):
         require(info["source"] == catalog[name]["source"] and info["toolkit"] == catalog[name]["toolkit"]
                 and info.get("framework") == catalog[name].get("framework")
                 and info.get("native") == catalog[name].get("native")
+                and info.get("compositor") == catalog[name].get("compositor")
                 and info["filename"] == filename(name, catalog), "Unexpected prior source")
         require(set(info["evidence"]) == archive_names(catalog[name]), "Unexpected provenance files")
         for file, digest in info["evidence"].items():
@@ -539,7 +687,8 @@ def verify_retired_component(transition, repo, verifier, obtain=None):
     require(info["source"] == record["source"] and info["filename"] == record["filename"]
             and info["sha256"] == record["sha256"] and info["toolkit"] == previous["toolkit"]
             and info.get("framework") == previous.get("framework")
-            and info.get("native") == previous.get("native"), "Retired provenance mismatch")
+            and info.get("native") == previous.get("native")
+            and info.get("compositor") == previous.get("compositor"), "Retired provenance mismatch")
     require(set(info["evidence"]) == archive_names(previous), "Unexpected retired evidence files")
     for file, digest in info["evidence"].items():
         check_sha(repo / prefix / file, digest)
@@ -647,11 +796,14 @@ def validate_artifact(folder, name, info, current_head=None):
         exact_text(folder / "lawn-compositor-source.txt", meta["source"] + "\n")
         exact_text(folder / "lawn-toolkit-source.txt", meta["toolkit"] + "\n")
         require((folder / "rust-version.txt").read_text().startswith("rustc 1.101.0 "), "Unexpected Rust")
+        if "compositor" in meta:
+            exact_text(folder / "compositor-build-receipt.tsv", compositor_receipt(meta))
     require(info["build_head"] == (current_head or meta["build_head"]) and info["artifact"] == meta["artifact"],
             "Wrong build identity")
     return {**info, "source": meta["source"], "toolkit": meta["toolkit"],
             **({"framework": meta["framework"]} if "framework" in meta else {}),
             **({"native": meta["native"]} if "native" in meta else {}),
+            **({"compositor": meta["compositor"]} if "compositor" in meta else {}),
             "filename": filename(name), "sha256": digest,
             "evidence": {f: sha(folder / f) for f in sorted(evidence)}}
 

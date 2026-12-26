@@ -5,13 +5,25 @@ compositor commit named by `source-revision`. The preview builder retrieves
 that recipe from Git, verifies the commit, and changes only build-host details: it declares `rustup` and selects the
 exact upstream-validated Rust 1.101.0 toolchain (rather than enabling Arch
 Extra-Testing), and disables stripping/debug splitting, which would otherwise
-invalidate the source package's verified payload hashes. On Arch ICU4C 78,
+invalidate the source package's verified payload hashes. It additionally
+applies a package-only monotonic version, `0.1.1.r1.88fb23c4203a-1`,
+because the historical raw Git hash version is not ordered correctly by
+pacman. The compositor executable's upstream version is unchanged.
+The source pin is the EGL/GLES production screenshot fix (source Check
+[51893657423](https://github.com/os-medusa/lawn-compositor/actions/runs/51893657423)
+and virtual VM [51894771258](https://github.com/os-medusa/lawn-compositor/actions/runs/51894771258)
+completed successfully); experimental Vulkan is not included. The upstream
+recipe no longer depends on xorg-xauth; XWayland remains.
+On Arch ICU4C 78,
 `icu-i18n.pc` exposes only `-licui18n` and marks `icu-uc` private, while the
 pinned Toolkit locale adapter directly calls resource functions in `icuuc`.
 The package recipe explicitly links `-l dylib=icuuc` for its build/check functions.
 This is a build-host adaptation; a future Toolkit revision should probe
 `icu-uc` itself and the package adaptation can then be removed. No upstream
-source tree or runtime package metadata is replaced.
+source tree or declared runtime dependencies are replaced. The builder and
+publisher check the exact source receipt, package layout, executable modes,
+PAM/desktop paths, notices, fixed assets, protocol XML and complete stage
+payload digest coverage.
 
 Run from this repository's root in a disposable Arch build container:
 

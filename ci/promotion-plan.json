@@ -10,13 +10,23 @@
   },
   "lawn": {
     "lawn-compositor": {
-      "version": "0.1.0.rea549f9b44c1-1",
-      "source": "ea549f9b44c1774728876da82c3249c24222059e",
+      "version": "0.1.1.r1.88fb23c4203a-1",
+      "source": "88fb23c4203a44a1c69e8eb64da31cc8e4befce3",
       "toolkit": "6e6d8d84eb244cd2f2b67abc627f556a378a10b1",
       "workflow": ".github/workflows/build-lawn-preview.yml",
       "job": "arch-preview",
-      "build_head": "c31df1328cd38b4f39656094bd4f8dff8bd310f2",
-      "artifact": "lawn-compositor-preview-x86_64"
+      "build_head": "MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED",
+      "artifact": "lawn-compositor-preview-x86_64",
+      "compositor": {
+        "recipe_sha256": "83615dae82447b0dc73abc166d7be03a3c4aba514c64b294be7d2bd477d47239",
+        "cargo_lock_sha256": "dbb379e234833009a6152f913ec280feb5c0939f68f90e669b1cdac9c4942194",
+        "stage_script_sha256": "7eb8f740e1c9b9e16b0a2a238d00a4dd2a49b40d36cecb9ff2b9f86244529742",
+        "verify_stage_sha256": "39f5745ed4b4228eb244ed69ad8926352243b3f437135eea52c7cf67078a4990",
+        "reference_assets_sha256": "21de324c5ce3677e1d7e0b62f427654d44f11acc89d855ec2a535b041f9df80e",
+        "install_manifest_sha256": "49e28a4c56f85d4a4fb81665914ed509590a65ca339670379b1d73fd1c0d4717",
+        "layout_sha256": "d5a95282cd50a99c413d5b509f81c7a559aa0afed5d9a113a9ca8c2f5b2dfc1e",
+        "fixed_payload_sha256": "180325955c9040e9224655708830e7c82dcf88d05a8cc12df8e0303bc364c788"
+      }
     },
     "lawn-dock": {
       "version": "0.1.0.r3.2a082678102e-1",
@@ -94,7 +104,7 @@
     "archive_sha256": "ac2db97b8ecb3a4a1c14e22cbc2665459abd9a79ecc08f1ba7139db01c90adfe",
     "archive_signature_sha256": "ffbb808d5cb3b12c7fab0aeedc314733b7ce483cbb036ebba6b0b139da335b9f"
   },
-  "active_upgrade": "lawn-panel-r22",
+  "active_upgrade": "lawn-compositor",
   "dock_upgrade": {
     "previous": {
       "version": "0.1.0.r02e948b03f2c-1",
@@ -186,5 +196,22 @@
       "archive_sha256": "35dd562d838b80e5ff8f16f44244d652ded5c9c9023e1d829d573cbddf8f7d2a",
       "archive_signature_sha256": "01ba4f1f0b27f8dd28916b630cea52edf4999220121f5184736ac1488633b98c"
     }
+  },
+  "compositor_upgrade": {
+    "previous": {
+      "version": "0.1.0.rea549f9b44c1-1",
+      "source": "ea549f9b44c1774728876da82c3249c24222059e",
+      "toolkit": "6e6d8d84eb244cd2f2b67abc627f556a378a10b1",
+      "workflow": ".github/workflows/build-lawn-preview.yml",
+      "job": "arch-preview",
+      "build_head": "c31df1328cd38b4f39656094bd4f8dff8bd310f2",
+      "artifact": "lawn-compositor-preview-x86_64"
+    },
+    "base_db_sha256": "7d0505bc5bd4631d38c9c3b3b02184ffa8381287886454a3470c9b65931ae26a",
+    "base_files_sha256": "f48149f99c85ddfc068a120e0c340c4af2d5dd0808b39940ec23caf3e92b2df6",
+    "base_provenance_sha256": "602428bd4848cdfdc7d06341eaf752608407f4333cead923f0e144efa897c091",
+    "base_provenance_signature_sha256": "8463749b3e5e12b300a85989dec8c9a4fedee2830ea8c5385493f54327a3a76b",
+    "archive_sha256": "d9e9ffb52b9485967166875e13c70b8d25f789b805f42460824f3894bd873576",
+    "archive_signature_sha256": "fc726054b599f32a3bc46703c20d54eccc758391af82609eb41c957a8af03d1b"
   }
 }
