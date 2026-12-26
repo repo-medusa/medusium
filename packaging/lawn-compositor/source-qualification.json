@@ -1,6 +1,5 @@
 {
-  "source": "689c7e536433823f687887406fcf3ca707e5b523",
-  "validation_run_id": 51927239540,
-  "vulkan_run_id": 51927239525,
-  "native_vm_run_id": 51928400016
+  "source": "2e9eb2bad1742997faa0a48085204f6be161968d",
+  "result": "not-run",
+  "policy": "build-only"
 }
