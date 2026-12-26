@@ -7,6 +7,7 @@ retirements remain immutable, verified history on every subsequent release.
 """
 import argparse
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,8 @@ import struct
 import subprocess
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -223,15 +226,37 @@ def fetch(relative, target):
     target.parent.mkdir(parents=True, exist_ok=True)
     # Fixed HTTPS authority; do not inherit a redirect to an unrelated host.
     req = urllib.request.Request(URL + relative, headers={"Cache-Control": "no-cache"})
-    with urllib.request.urlopen(req, timeout=90) as response:
-        require(response.geturl() == URL + relative, "Unexpected download redirect")
-        count = 0
-        with target.open("xb") as out:
-            while data := response.read(1024 * 1024):
-                count += len(data)
-                require(count <= LIMIT, "Download too large")
-                out.write(data)
-    require(count > 0, f"Empty download: {relative}")
+    # GitHub Pages may transiently return 503 while a preceding deployment
+    # propagates. Retry only transport failures, never signature or digest
+    # failures. A partial download is not installed as the target.
+    for attempt in range(5):
+        temporary = None
+        try:
+            with urllib.request.urlopen(req, timeout=90) as response:
+                require(response.geturl() == URL + relative, "Unexpected download redirect")
+                count = 0
+                with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as out:
+                    temporary = Path(out.name)
+                    while data := response.read(1024 * 1024):
+                        count += len(data)
+                        require(count <= LIMIT, "Download too large")
+                        out.write(data)
+                require(count > 0, f"Empty download: {relative}")
+                # Preserve exclusive creation: never overwrite an existing input.
+                os.link(temporary, target)
+                return
+        except urllib.error.HTTPError as error:
+            if error.code not in {408, 429, 500, 502, 503, 504} or attempt == 4:
+                raise
+            print(f"Transient HTTP {error.code} downloading {relative}; retrying", flush=True)
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead):
+            if attempt == 4:
+                raise
+            print(f"Transient transport error downloading {relative}; retrying", flush=True)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+        time.sleep(2 ** (attempt + 1))
 
 
 def primary_fingerprints(key):
