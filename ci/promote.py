@@ -57,11 +57,34 @@ def directory(name, catalog=None):
     return f"{name}-{(PACKAGES if catalog is None else catalog)[name]['version']}"
 
 
+def component_for(transition):
+    # Legacy transition IDs remain unchanged. Every later ID includes the
+    # explicitly numbered previous release, not an ambient source or path.
+    require(re.fullmatch(r"lawn-(?:panel|dock)(?:-r[1-9][0-9]*)?", transition) is not None,
+            "Unknown retirement generation")
+    return transition.split("-r", 1)[0]
+
+
 def upgrades():
-    # Closed component catalog. Historical approvals remain immutable while
-    # exactly one explicitly selected migration can admit the previous feed.
-    return {name: PLAN[key] for name, key in (("lawn-panel", "panel_upgrade"),
-            ("lawn-dock", "dock_upgrade")) if key in PLAN}
+    # Retain the first Panel/Dock plans as-is; append later generations.
+    # Exactly one explicit migration ID may admit its pinned previous feed.
+    result = {name: PLAN[key] for name, key in (("lawn-panel", "panel_upgrade"),
+              ("lawn-dock", "dock_upgrade")) if key in PLAN}
+    for transition, upgrade in PLAN.get("subsequent_upgrades", {}).items():
+        component_for(transition)
+        match = re.fullmatch(r"lawn-(?:panel|dock)-r([1-9][0-9]*)", transition)
+        require(match is not None and transition not in result
+                and upgrade["previous"]["version"].startswith(f"0.1.0.r{match[1]}."),
+                "Retirement generation must bind its exact previous release")
+        result[transition] = upgrade
+    seen, digests = set(), set()
+    for transition, upgrade in result.items():
+        identity = (component_for(transition), upgrade["previous"]["version"])
+        digest = upgrade["base_db_sha256"]
+        require(identity not in seen and digest not in digests, "Duplicate retirement generation/base")
+        seen.add(identity)
+        digests.add(digest)
+    return result
 
 
 def active_upgrade():
@@ -78,26 +101,35 @@ def active_upgrade():
     return selected
 
 
-def upgrading_component(digest):
-    name = active_upgrade()
-    if name and digest == upgrades()[name]["base_db_sha256"]:
-        return name
+def upgrading_transition(digest):
+    transition = active_upgrade()
+    if transition and digest == upgrades()[transition]["base_db_sha256"]:
+        return transition
     return None
+
+
+def upgrading_component(digest):
+    transition = upgrading_transition(digest)
+    return component_for(transition) if transition else None
 
 
 def base_catalog(digest):
     """Only the active migration's exact current signed feed may use a
     previous version. Older historical bases can never be replayed.
     """
-    name = upgrading_component(digest)
-    return {**PACKAGES, name: upgrades()[name]["previous"]} if name else PACKAGES
+    transition = upgrading_transition(digest)
+    return ({**PACKAGES, component_for(transition): upgrades()[transition]["previous"]}
+            if transition else PACKAGES)
 
 
-def validate_transition(name):
-    require(name == active_upgrade() and name is not None, "No approved active upgrade")
-    old, new = upgrades()[name]["previous"], LAWN[name]
-    require(re.fullmatch(r"[0-9a-f]{40}", new["source"]) and new["source"] != old["source"],
-            "A distinct tested source commit must be pinned")
+def validate_transition(transition):
+    require(transition == active_upgrade() and transition is not None, "No approved active upgrade")
+    name = component_for(transition)
+    old, new = upgrades()[transition]["previous"], LAWN[name]
+    retired_sources = {upgrade["previous"]["source"] for generation, upgrade in upgrades().items()
+                       if component_for(generation) == name}
+    require(re.fullmatch(r"[0-9a-f]{40}", new["source"]) and new["source"] not in retired_sources,
+            "A distinct tested source commit must be pinned (no retired-source replay)")
     require(re.fullmatch(r"0\.1\.0\.r[0-9]+\.[0-9a-f]{12}-[1-9][0-9]*", new["version"])
             and new["version"].rsplit(".", 1)[-1].split("-")[0] == new["source"][:12],
             "Version must bind the approved source and monotone release sequence")
@@ -108,13 +140,14 @@ def validate_transition(name):
     native_receipts(new, name)
 
 
-def retired_key(name):
-    require(name in upgrades(), "Unknown retired component")
-    return "retired_" + name.removeprefix("lawn-")
+def retired_key(transition):
+    require(transition in upgrades(), "Unknown retired generation")
+    return "retired_" + transition.removeprefix("lawn-").replace("-", "_")
 
 
-def retired_record(name):
-    upgrade = upgrades()[name]
+def retired_record(transition):
+    name = component_for(transition)
+    upgrade = upgrades()[transition]
     old = upgrade["previous"]
     return {"version": old["version"], "source": old["source"],
             "filename": filename(name, {name: old}),
@@ -124,13 +157,15 @@ def retired_record(name):
             "provenance_signature_sha256": upgrade["base_provenance_signature_sha256"]}
 
 
-def retired_prefix(name):
-    return Path("provenance-retired") / name / upgrades()[name]["previous"]["version"]
+def retired_prefix(transition):
+    return Path("provenance-retired") / component_for(transition) / upgrades()[transition]["previous"]["version"]
 
 
 def retired_names(catalog):
-    return tuple(name for name in upgrades()
-                 if catalog[name]["version"] == LAWN[name]["version"])
+    # Every approved previous generation is retired except the one still
+    # active in this exact pre-upgrade catalog. Never collapse by component.
+    return tuple(transition for transition, upgrade in upgrades().items()
+                 if catalog[component_for(transition)]["version"] != upgrade["previous"]["version"])
 
 
 def retired_fields(catalog):
@@ -481,16 +516,17 @@ def verify_prior_provenance(repo, db, verifier, obtain=None, catalog=None):
     return previous["packages"]
 
 
-def verify_retired_component(name, repo, verifier, obtain=None):
+def verify_retired_component(transition, repo, verifier, obtain=None):
     """The original archive URL, signature, signed prior manifest and evidence
     remain immutable. A later component update may not replace this history.
     """
-    previous = upgrades()[name]["previous"]
-    record, prefix = retired_record(name), retired_prefix(name)
+    name = component_for(transition)
+    previous = upgrades()[transition]["previous"]
+    record, prefix = retired_record(transition), retired_prefix(transition)
     archive = repo / record["filename"]
     manifest = repo / prefix / "lawn-provenance.json"
     if obtain:
-        for rel in retired_paths(name):
+        for rel in retired_paths(transition):
             obtain(rel.as_posix())
     check_sha(archive, record["sha256"])
     check_sha(Path(str(archive) + ".sig"), record["signature_sha256"])
@@ -515,7 +551,7 @@ def verify_base(base, digest, obtain=None):
     check_sha(repo / "medusium.db", digest)
     exact_text(repo / "bundle-source.txt", PLAN["bundle"]["source"] + "\n")
     catalog = base_catalog(digest)
-    upgrading = upgrading_component(digest)
+    upgrading = upgrading_transition(digest)
     if upgrading:
         validate_transition(upgrading)
         check_sha(repo / "medusium.files", upgrades()[upgrading]["base_files_sha256"])
@@ -747,6 +783,7 @@ def stage(args):
         copy(existing / f, repo / (f + ".tar.gz"))
     catalog = base_catalog(selection["base_db_sha256"])
     upgrading = upgrading_component(selection["base_db_sha256"])
+    transition = upgrading_transition(selection["base_db_sha256"])
     # The old active archive is copied below. Earlier retired generations
     # are not in the active DB; preserve their verified bytes explicitly.
     for name in retired_names(catalog):
@@ -758,11 +795,11 @@ def stage(args):
     for name, info in prior.items():
         for file in info["evidence"]:
             rel = Path("provenance") / name / file
-            dest = retired_prefix(name) / file if name == upgrading else rel
+            dest = retired_prefix(transition) / file if name == upgrading else rel
             copy(existing / rel, repo / dest)
     if upgrading:
         for file in ("lawn-provenance.json", "lawn-provenance.json.sig"):
-            copy(existing / file, repo / retired_prefix(upgrading) / file)
+            copy(existing / file, repo / retired_prefix(transition) / file)
     for name, info in selection["selected"].items():
         source = root / "incoming" / name
         copy(source / filename(name), repo / filename(name))

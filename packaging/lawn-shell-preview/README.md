@@ -33,9 +33,9 @@ Panel retains its exact upstream artwork manifest. Both ship `native-deps.tsv`
 with official archive, patch, Cargo.lock and artwork-manifest receipts. The
 publisher verifies the complete envelope against the reviewed source pin.
 
-Panel uses `0.1.0.r21.<source-short-SHA>-1`; the next Dock update uses
-`0.1.0.r3.<source-short-SHA>-1`. Each explicit sequence advances from its own
-legacy version. The CLI version remains 0.1.0; raw Git hash order must not
+Panel uses `0.1.0.r22.<source-short-SHA>-1`, strictly above the signed r21;
+Dock remains `0.1.0.r3.<source-short-SHA>-1`. Each explicit sequence advances
+from its own previously signed version. The CLI version remains 0.1.0; raw Git hash order must not
 control package ordering. Arch vercmp independently checks strict increase.
 
 Local entry point (from repository root, fresh disposable Arch container):
