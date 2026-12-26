@@ -576,6 +576,13 @@ COMPOSITOR_SOURCE_FILES = {"recipe_sha256": "packaging/arch/PKGBUILD", "cargo_lo
     "stage_script_sha256": "packaging/stage-package.sh", "verify_stage_sha256": "packaging/verify-stage.sh",
     "reference_assets_sha256": "packaging/reference-assets.tsv", "install_manifest_sha256": "packaging/install-manifest.tsv"}
 COMPOSITOR_VULKAN_PROFILE = "vulkan-compiled-gles-default"
+COMPOSITOR_GLES_PROFILE = "gles-only"
+COMPOSITOR_GLES_SOURCE_FILES = {
+    "cargo_manifest_sha256": "Cargo.toml",
+    "session_desktop_sha256": "packaging/lawn.desktop",
+    "session_desktop_validator_sha256": "packaging/validate-session-desktop.sh",
+    "renderer_profile_verifier_sha256": "packaging/verify-renderer-profile.py",
+}
 COMPOSITOR_GPL_PROFILE = "GPL-3.0-only"
 COMPOSITOR_GPL_NOTICE_SHA = "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
 COMPOSITOR_CUTEFISH_NOTICE_SHA = "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba"
@@ -644,7 +651,13 @@ def compositor_vulkan(meta):
     return meta.get("compositor", {}).get("profile") == COMPOSITOR_VULKAN_PROFILE
 
 
+def compositor_gles_only(meta):
+    return meta.get("compositor", {}).get("profile") == COMPOSITOR_GLES_PROFILE
+
+
 def compositor_source_files(meta):
+    if compositor_gles_only(meta):
+        return {**COMPOSITOR_SOURCE_FILES, **COMPOSITOR_GLES_SOURCE_FILES}
     return ({**COMPOSITOR_SOURCE_FILES, **COMPOSITOR_VULKAN_SOURCE_FILES}
             if compositor_vulkan(meta) else COMPOSITOR_SOURCE_FILES)
 
@@ -690,6 +703,9 @@ def compositor_receipt(meta):
             require(policy[key] == digest, "Wrong locked Vulkan crate identity")
         for key, (_, digest) in COMPOSITOR_VULKAN_NOTICES.items():
             require(policy[key] == digest, "Wrong locked Vulkan notice identity")
+    elif compositor_gles_only(meta):
+        keys = keys | set(COMPOSITOR_GLES_SOURCE_FILES)
+        require(set(policy) == keys | {"profile"}, "Incomplete GLES-only compositor profile")
     else:
         require(set(policy) == keys, "Unexpected historical compositor profile")
     require(all(HEX.fullmatch(policy[key]) for key in keys),
@@ -813,7 +829,13 @@ def verify_compositor_package(path, info, meta):
             require(hashes.get("usr/share/licenses/lawn-compositor/" + name) == policy[key],
                     "Wrong native Vulkan notice bytes")
     else:
-        require(COMPOSITOR_VULKAN_DESKTOP not in hashes, "Unexpected Vulkan session in historical compositor profile")
+        require(COMPOSITOR_VULKAN_DESKTOP not in hashes, "Unexpected Vulkan session in GLES profile")
+        if compositor_gles_only(meta):
+            require(hashes.get("usr/share/wayland-sessions/lawn.desktop") == policy["session_desktop_sha256"],
+                    "Wrong GLES session entry")
+            for _, (name, _) in COMPOSITOR_VULKAN_NOTICES.items():
+                require("usr/share/licenses/lawn-compositor/" + name not in hashes,
+                        "Obsolete Vulkan notice in GLES-only payload")
     verify_compositor_gpl_notices(hashes, meta)
     require(compositor_layout_digest(layout) == policy["layout_sha256"], "Unexpected compositor package layout")
     require(compositor_static_digest(hashes) == policy["fixed_payload_sha256"], "Altered fixed compositor assets/notices/PAM/desktop")

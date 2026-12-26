@@ -256,7 +256,10 @@ def compositor_snapshot_payload(meta):
             hashes[target] = digest(origin.read_bytes())
         fixed('etc/pam.d/lawn-auth', root/'data/cutefish-auth-fedora')
         fixed('usr/share/wayland-sessions/lawn.desktop', root/'packaging/lawn.desktop')
-        fixed(p.COMPOSITOR_VULKAN_DESKTOP, root/'packaging/lawn-vulkan.desktop')
+        if p.compositor_vulkan(meta):
+            fixed(p.COMPOSITOR_VULKAN_DESKTOP, root/'packaging/lawn-vulkan.desktop')
+        elif p.compositor_gles_only(meta):
+            require(not (root/'packaging/lawn-vulkan.desktop').exists(), 'Obsolete Vulkan session in main')
         for name in ('reference-assets.tsv', 'install-manifest.tsv'):
             fixed(share+name, root/'packaging'/name)
         shell = root/'data/shell'
@@ -280,8 +283,9 @@ def compositor_snapshot_payload(meta):
         for entry in sorted((root/'protocols').glob('*.xml')):
             fixed(license_dir+entry.name, entry)
         fixed(license_dir+'xwayland-shell-v1.xml', root/'packaging/xwayland-shell-v1.xml')
-        for _, (filename, checksum) in p.COMPOSITOR_VULKAN_NOTICES.items():
-            hashes[license_dir+filename] = checksum
+        if p.compositor_vulkan(meta):
+            for _, (filename, checksum) in p.COMPOSITOR_VULKAN_NOTICES.items():
+                hashes[license_dir+filename] = checksum
         links.update({k:v for k,v in p.COMPOSITOR_LINKS.items() if not k.startswith(share+'shell/')})
         require(links == p.COMPOSITOR_LINKS, 'Unexpected compositor symlink layout')
         files = set(hashes) | p.COMPOSITOR_META | p.COMPOSITOR_ELFS | p.COMPOSITOR_CATALOGS | set(p.COMPOSITOR_DESKTOPS) | {p.COMPOSITOR_FILE_SUMS}
@@ -302,7 +306,14 @@ def build_metadata(name, old, source, proof, read=source_file):
     meta = copy.deepcopy(old)
     meta.update(source=source, version=next_version(old['version'], source), build_head=PLACEHOLDER, source_checks=proof)
     if name == 'lawn-compositor':
-        license_id = tomllib.loads(own('Cargo.toml').decode())['package']['license']
+        manifest = tomllib.loads(own('Cargo.toml').decode())
+        license_id = manifest['package']['license']
+        if 'vulkan' not in manifest.get('features', {}):
+            require('ash' not in manifest.get('dependencies', {}), 'GLES-only main still has direct Vulkan dependency')
+            require(p.build_only(meta), 'GLES-only transition requires package-only policy')
+            meta['compositor'] = {'profile': p.COMPOSITOR_GLES_PROFILE}
+        else:
+            require(not p.compositor_gles_only(old), 'Restoring Vulkan to main requires explicit policy change')
         require(license_id in ('BSD-3-Clause', p.COMPOSITOR_GPL_PROFILE), 'Unsupported compositor license')
         if license_id == p.COMPOSITOR_GPL_PROFILE:
             meta['license_profile'] = license_id

@@ -12,8 +12,7 @@ pacman -Syu --needed --noconfirm \
     base-devel git rustup pkgconf gettext desktop-file-utils wayland-protocols python \
     libdrm mesa libglvnd wayland libxkbcommon libinput seatd libxcb icu \
     fontconfig freetype2 harfbuzz pam systemd-libs xorg-xwayland dbus \
-    noto-fonts noto-fonts-cjk noto-fonts-emoji wayland-utils xorg-xkbcomp xkeyboard-config \
-    vulkan-icd-loader vulkan-swrast vulkan-validation-layers
+    noto-fonts noto-fonts-cjk noto-fonts-emoji wayland-utils xorg-xkbcomp xkeyboard-config
 # Read the reviewed version separately from the upstream CLI version.
 # Legacy raw Git suffixes are not monotonic under pacman vercmp.
 # Cross-check plan/source before starting the expensive build.
@@ -22,7 +21,7 @@ import json, re, sys
 from pathlib import Path
 meta = json.loads(Path("/src/ci/promotion-plan.json").read_text())["lawn"]["lawn-compositor"]
 assert meta["source"] == sys.argv[1]
-assert meta["compositor"]["profile"] == "vulkan-compiled-gles-default"
+assert meta["compositor"]["profile"] == "gles-only"
 version = meta["version"]
 assert re.fullmatch(r"0\.1\.1\.r[1-9][0-9]*\." + sys.argv[1][:12] + r"-[1-9][0-9]*", version)
 print(version)
@@ -49,7 +48,7 @@ runuser -u builder -- bash -ec '
 import promote as p
 from pathlib import Path
 meta = p.LAWN["lawn-compositor"]
-assert p.compositor_vulkan(meta)
+assert p.compositor_gles_only(meta)
 for key, relative in p.compositor_source_files(meta).items():
     p.check_sha(Path("/build/upstream") / relative, meta["compositor"][key])
 print(p.compositor_receipt(meta), end="", file=open("/build/compositor-build-receipt.tsv", "w"))
@@ -85,7 +84,7 @@ assert s.count(anchor) == 2, "Unexpected upstream build/check functions"
 s = s.replace(anchor, anchor + "  export RUSTFLAGS=\"${RUSTFLAGS:-} -l dylib=icuuc\"\n")
 # The package stage is still checked as an archive by the publisher below.
 # Upstream verify-stage also executes the compositor; do not run runtime tests.
-verify = "  bash packaging/verify-stage.sh \"$pkgdir\" \"$_lawn_renderer\"\n"
+verify = "  bash packaging/verify-stage.sh \"$pkgdir\"\n"
 assert s.count(verify) == 1, "Unexpected upstream verify-stage invocation"
 p.write_text(s.replace(verify, ""))
 PYRECIPE
@@ -98,7 +97,7 @@ PYRECIPE
     # package(); do not let postprocessing rewrite the verified contents.
     printf "\noptions+=(\047!strip\047 \047!debug\047 \047!lto\047)\n" >> /build/recipe/PKGBUILD
     cd /build/recipe
-    export LAWN_SOURCE_COMMIT="$2" LAWN_BUILD_VULKAN=1
+    export LAWN_SOURCE_COMMIT="$2"
     export XDG_RUNTIME_DIR=/build/runtime CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3
     export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
     # Compile the actual package without running source or runtime tests.
@@ -142,7 +141,7 @@ print(x)
 PYPIN
 )
 printf '%s\n' "$toolkit" >/out/lawn-toolkit-source.txt
-printf '%s\n' 'UNSIGNED EXPERIMENTAL CANDIDATE: locked Arch Vulkan-compiled release, ordinary GLES default and separate Lawn (Vulkan) SDR session. Independent archive validation; no source tests or runtime smoke tests were run. No physical Vulkan/KMS/HDR qualification. Signing requires verified Medusium promotion.' >/out/QUALIFICATION.txt
+printf '%s\n' 'UNSIGNED EXPERIMENTAL CANDIDATE: locked Arch GLES-only release. Independent archive validation; no source tests or runtime smoke tests were run. No physical KMS/HDR qualification. Signing requires verified Medusium promotion.' >/out/QUALIFICATION.txt
 (cd /out && sha256sum ./*.pkg.tar.zst > SHA256SUMS)
 pacman -Q > /out/build-packages.txt
 install -m644 /build/rust-version.txt /out/rust-version.txt
