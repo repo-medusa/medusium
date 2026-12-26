@@ -175,7 +175,15 @@ printf '%s\n' 'PACKAGED_VULKAN_REAL_WAYLAND_SHM_PASS' \
 install -m644 "$pkg" /out/
 install -m644 /build/recipe/.SRCINFO /out/SRCINFO
 printf '%s\n' "$source_commit" >/out/lawn-compositor-source.txt
-printf '%s\n' '6e6d8d84eb244cd2f2b67abc627f556a378a10b1' >/out/lawn-toolkit-source.txt
+toolkit=$(python3 -B - <<'PYPIN'
+import json,re
+from pathlib import Path
+x=json.loads(Path("/src/ci/promotion-plan.json").read_text())["lawn"]["lawn-compositor"]["toolkit"]
+assert re.fullmatch(r"[0-9a-f]{40}",x)
+print(x)
+PYPIN
+)
+printf '%s\n' "$toolkit" >/out/lawn-toolkit-source.txt
 printf '%s\n' 'UNSIGNED EXPERIMENTAL CANDIDATE: locked Arch Vulkan-compiled release, ordinary GLES default and separate Lawn (Vulkan) SDR session. Actual packaged default GLES and private lavapipe Vulkan SHM smoke, independent archive validation; full source tests are not repeated. No physical Vulkan/KMS/HDR qualification. Signing requires verified Medusium promotion.' >/out/QUALIFICATION.txt
 (cd /out && sha256sum ./*.pkg.tar.zst > SHA256SUMS)
 pacman -Q > /out/build-packages.txt

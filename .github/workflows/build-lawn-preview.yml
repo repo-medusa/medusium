@@ -1,12 +1,5 @@
 name: Build Lawn compositor preview (unsigned)
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/build-lawn-preview.yml'
-      - 'ci/build-lawn-preview.sh'
-      - 'ci/wait-lawn-source-qualification.py'
-      - 'packaging/lawn-compositor/**'
   pull_request:
     paths:
       - '.github/workflows/build-lawn-preview.yml'
@@ -40,6 +33,8 @@ jobs:
           test -z "$(find lawn-preview -mindepth 1 ! -type f -print -quit)"
           (cd lawn-preview && sha256sum -c SHA256SUMS)
       - name: Wait for exact successful source and real VM evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           # Docker wrote the original evidence as root. Replace it only
@@ -47,7 +42,11 @@ jobs:
           evidence=$(mktemp)
           qualified=$(mktemp lawn-preview/.qualification.XXXXXXXX)
           trap 'rm -f -- "$evidence" "$qualified"' EXIT
-          python3 ci/wait-lawn-source-qualification.py packaging/lawn-compositor/source-qualification.json packaging/lawn-compositor/source-revision | tee "$evidence"
+          if python3 -c 'import json,sys; sys.exit(0 if "source_checks" in json.load(open("ci/promotion-plan.json"))["lawn"]["lawn-compositor"] else 1)'; then
+            python3 ci/sync-lawn-main.py verify-source --component lawn-compositor | tee "$evidence"
+          else
+            python3 ci/wait-lawn-source-qualification.py packaging/lawn-compositor/source-qualification.json packaging/lawn-compositor/source-revision | tee "$evidence"
+          fi
           cat lawn-preview/QUALIFICATION.txt "$evidence" > "$qualified"
           chmod 0644 "$qualified"
           mv -f -- "$qualified" lawn-preview/QUALIFICATION.txt

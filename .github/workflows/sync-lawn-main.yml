@@ -1,0 +1,105 @@
+name: Synchronize and build qualified Lawn main
+on:
+  schedule:
+    - cron: '7,27,47 * * * *'
+  push:
+    branches: [main, automation/qualified-main]
+    paths:
+      - '.github/workflows/sync-lawn-main.yml'
+      - 'ci/sync-lawn-main.py'
+      - 'ci/shell-pins.py'
+      - 'ci/promote.py'
+      - 'ci/promotion-plan.json'
+      - 'ci/build-lawn-shell-preview.sh'
+      - 'ci/build-lawn-preview.sh'
+      - 'packaging/lawn-*/**'
+  pull_request:
+    paths:
+      - 'ci/**'
+      - 'packaging/lawn-*/**'
+      - '.github/workflows/**'
+  workflow_dispatch:
+    inputs:
+      retry_failed:
+        description: Retry the current previously planned package build
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  # Serialize plan advances with the signed publisher, not unsigned builds.
+  group: ${{ github.ref == 'refs/heads/main' && 'medusium-main' || format('medusium-sync-check-{0}', github.ref) }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Validate scheduler and existing signed-base promotion fixtures
+        run: |
+          set -euo pipefail
+          python3 ci/test-sync-lawn-main.py
+          python3 ci/test-promotion.py
+          bash -n ci/build-lawn-shell-preview.sh ci/build-lawn-preview.sh packaging/lawn-shell-preview/PKGBUILD
+      - name: Verify live signed base and qualified next transition without writing refs
+        if: github.ref == 'refs/heads/automation/qualified-main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 ci/sync-lawn-main.py plan
+          if ! git diff --quiet -- ci/promotion-plan.json; then
+            PYTHONPATH=ci python3 -c 'import promote as p; p.validate_transition(p.active_upgrade())'
+            python3 ci/test-promotion.py
+          fi
+  synchronize:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: main
+      - name: Test source selection logic
+        run: python3 ci/test-sync-lawn-main.py
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RETRY: ${{ inputs.retry_failed }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$RETRY" == true ]]; then args+=(--retry); fi
+          python3 ci/sync-lawn-main.py plan "${args[@]}"
+      - name: Verify and commit the monotone transition
+        if: steps.plan.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          PYTHONPATH=ci python3 -c 'import promote as p; p.validate_transition(p.active_upgrade())'
+          python3 ci/test-promotion.py
+          git add -- ci/promotion-plan.json packaging/lawn-compositor/source-revision packaging/lawn-compositor/source-qualification.json
+          git diff --cached --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Synchronize next qualified Lawn main package'
+          git push origin HEAD:main
+      - name: Dispatch only the selected package build
+        if: steps.plan.outputs.component != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPONENT: ${{ steps.plan.outputs.component }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          case "$COMPONENT" in
+            lawn-compositor) gh workflow run build-lawn-preview.yml --ref main ;;
+            lawn-dock|lawn-panel) gh workflow run build-lawn-shell-preview.yml --ref main -f component="${COMPONENT#lawn-}" ;;
+            *) exit 2 ;;
+          esac

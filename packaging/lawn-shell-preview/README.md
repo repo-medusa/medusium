@@ -33,15 +33,15 @@ Panel retains its exact upstream artwork manifest. Both ship `native-deps.tsv`
 with official archive, patch, Cargo.lock and artwork-manifest receipts. The
 publisher verifies the complete envelope against the reviewed source pin.
 
-Panel uses `0.1.0.r24.<source-short-SHA>-1`, strictly above signed r23;
-Dock uses `0.1.0.r4.<source-short-SHA>-1`, strictly above signed r3.
-Both are built from the exact qualified gpui-base consumer commits and the
-same Toolkit source pin `2fb00135b617438773b1311426ea1bd83b1b1967`.
-The locked `gpui-base` 1.1.0 archive and original Apache license are verified
-and the license is retained in both packages. The experimental patched GPUI
-and Base prototypes are not used. Each explicit sequence advances
-from its own previously signed version. The CLI version remains 0.1.0; raw Git hash order must not
-control package ordering. Arch vercmp independently checks strict increase.
+Panel and Dock use a monotone numeric release sequence followed by the short
+source SHA. `ci/promotion-plan.json` is their single source of pins and versions:
+`sync-lawn-main.py` selects qualified main sources and writes one transition
+at a time. Each client uses its own exact Toolkit and Framework source pins.
+The official locked `gpui-base` 1.1.0 archive and Apache notice are verified
+and included for sources that actually depend on it. Unapproved local GPUI
+patches are never substituted. The CLI version remains 0.1.0; arbitrary Git
+hash order never controls package ordering. Arch vercmp independently checks
+strict increase for an active transition.
 
 Local entry point (from repository root, fresh disposable Arch container):
 

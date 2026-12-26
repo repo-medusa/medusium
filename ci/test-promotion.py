@@ -123,9 +123,9 @@ def make_package(path, name, mutate=None):
                 "<HHIQQQIHHHHHH", 3, 62, 1, 0x1000, 64, 0, 0, 64, 56, 1, 0, 0, 0) + bytes(56)
             modes[executable] = 0o755
             payload.update(p.native_receipts(meta, name))
-            for notice in notices:
+            for notice in meta["native"]["notices"]:
                 payload[f"usr/share/licenses/{name}/" + notice] = b"synthetic notice\n"
-            for file in p.native_payload_files(name) - payload.keys():
+            for file in p.native_payload_files(name, meta) - payload.keys():
                 payload[file] = b"synthetic payload\n"
         if "compositor" in meta:
             payload, modes, types = compositor_fixture_payload(meta)
@@ -202,7 +202,7 @@ def make_candidate(root, name):
     for f in p.archive_names(meta):
         (folder/f).write_text("synthetic package validation fixture\n")
     (folder/"SHA256SUMS").write_text(f"{p.sha(pkg)}  ./{pkg.name}\n")
-    (folder/"QUALIFICATION.txt").write_text("UNSIGNED fixture preview\n")
+    (folder/"QUALIFICATION.txt").write_text("UNSIGNED fixture preview\n" + ("SOURCE_QUALIFICATION " + json.dumps(meta["source_checks"], sort_keys=True) + "\n" if "source_checks" in meta else ""))
     if "framework" in meta:
         (folder/"source-revisions.tsv").write_text(
             f"{name}\t{meta['source']}\nlawn-toolkit\t{meta['toolkit']}\nlawn-framework\t{meta['framework']}\n")

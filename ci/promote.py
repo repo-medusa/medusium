@@ -358,6 +358,9 @@ DOCK_NOTICES = frozenset({"lawn-dock/LICENSE", "lawn-toolkit/LICENSE", "lawn-fra
     "artwork/README.md", "artwork/source-manifest.tsv"})
 
 
+GPUI_BASE_NOTICE = "gpui-base/LICENSE-APACHE"
+GPUI_BASE_NOTICE_SHA = "d1b0449e5478c574ba4f686c2656df7fe77d66821a61f8b6ed3378a58ed9a811"
+
 def native_policy(name):
     licenses = {"MIT", "BSD-3-Clause", "Apache-2.0"}
     if name == "lawn-panel":
@@ -373,6 +376,11 @@ def native_receipts(meta, name):
     required = {"gpui_archive_sha256", "gpui_patch_sha256", "cargo_lock_sha256", "artwork_manifest_sha256"}
     require(set(native) == required | {"notices"} and all(HEX.fullmatch(native[k]) for k in required),
             f"Incomplete pinned native {name} metadata")
+    # Keep historical signed payload envelopes exact; the sole recognized new
+    # dependency notice must match the official locked gpui-base archive.
+    if GPUI_BASE_NOTICE in native["notices"]:
+        require(native["notices"][GPUI_BASE_NOTICE] == GPUI_BASE_NOTICE_SHA, "Wrong gpui-base notice")
+        notices = notices | {GPUI_BASE_NOTICE}
     require(set(native["notices"]) == notices and all(HEX.fullmatch(v) for v in native["notices"].values())
             and native["notices"]["artwork/source-manifest.tsv"] == native["artwork_manifest_sha256"],
             f"Incomplete or inconsistent pinned {name} notice metadata")
@@ -384,8 +392,10 @@ def native_receipts(meta, name):
                 f"lawn-framework\t{meta['framework']}\n").encode()}
 
 
-def native_payload_files(name):
+def native_payload_files(name, meta=None):
     _, notices, _ = native_policy(name)
+    if meta is not None and GPUI_BASE_NOTICE in meta["native"]["notices"]:
+        notices = notices | {GPUI_BASE_NOTICE}
     catalogs = {f"usr/share/{name}/locale/{lang}/LC_MESSAGES/cutefish-{domain}.mo"
                 for lang in PANEL_LOCALES for domain in ("toolkit", "framework")}
     return ({".PKGINFO", ".BUILDINFO", ".MTREE", f"usr/bin/{name}", f"usr/share/{name}/native-deps.tsv",
@@ -421,7 +431,7 @@ def verify_native_shell(path, info, meta, component):
     for key in ("replaces", "conflict", "provides", "backup", "install"):
         require(not re.search(rf"^{key} =", info, re.M), f"Unexpected {component} {key} metadata")
     receipts = native_receipts(meta, component)
-    regular = native_payload_files(component)
+    regular = native_payload_files(component, meta)
     executable = f"usr/bin/{component}"
     notice_prefix = f"usr/share/licenses/{component}/"
     directories = {str(parent) for file in regular for parent in Path(file).parents if str(parent) != "."}
@@ -879,6 +889,10 @@ def validate_artifact(folder, name, info, current_head=None):
             exact_text(folder / "compositor-build-receipt.tsv", compositor_receipt(meta))
             if compositor_vulkan(meta):
                 exact_text(folder / "vulkan-package-smoke.txt", COMPOSITOR_VULKAN_SMOKE)
+    if "source_checks" in meta:
+        expected = "SOURCE_QUALIFICATION " + json.dumps(meta["source_checks"], sort_keys=True)
+        require(expected in (folder / "QUALIFICATION.txt").read_text().splitlines(),
+                "Exact source qualification evidence absent")
     require(info["build_head"] == (current_head or meta["build_head"]) and info["artifact"] == meta["artifact"],
             "Wrong build identity")
     return {**info, "source": meta["source"], "toolkit": meta["toolkit"],

@@ -1,17 +1,17 @@
 name: Build Lawn shell previews (unsigned)
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/build-lawn-shell-preview.yml'
-      - 'ci/build-lawn-shell-preview.sh'
-      - 'packaging/lawn-shell-preview/**'
   pull_request:
     paths:
       - '.github/workflows/build-lawn-shell-preview.yml'
       - 'ci/build-lawn-shell-preview.sh'
       - 'packaging/lawn-shell-preview/**'
   workflow_dispatch:
+    inputs:
+      component:
+        description: Build the synchronized component (or both for verification)
+        type: choice
+        options: [both, dock, panel]
+        default: both
 permissions:
   contents: read
 concurrency:
@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [dock, panel]
+        component: ${{ fromJSON(inputs.component == 'dock' && '["dock"]' || inputs.component == 'panel' && '["panel"]' || '["dock","panel"]') }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
@@ -41,6 +41,20 @@ jobs:
             archlinux:base bash /src/ci/build-lawn-shell-preview.sh "$COMPONENT"
           test -z "$(find shell-preview -mindepth 1 ! -type f -print -quit)"
           (cd shell-preview && sha256sum -c SHA256SUMS)
+      - name: Recheck exact source CI receipts before publishing candidate evidence
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          set -euo pipefail
+          evidence=$(mktemp)
+          qualified=$(mktemp shell-preview/.qualification.XXXXXXXX)
+          trap 'rm -f -- "$evidence" "$qualified"' EXIT
+          python3 ci/sync-lawn-main.py verify-source --component "lawn-$COMPONENT" > "$evidence"
+          cat shell-preview/QUALIFICATION.txt "$evidence" > "$qualified"
+          chmod 0644 "$qualified"
+          mv -f -- "$qualified" shell-preview/QUALIFICATION.txt
       - uses: actions/upload-artifact@v7
         with:
           name: lawn-${{ matrix.component }}-preview-x86_64
