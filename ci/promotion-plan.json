@@ -143,6 +143,38 @@
         "result": "success"
       },
       "integrated": true
+    },
+    "lawn-settings": {
+      "version": "0.1.0.r1.41fefcacb36d-1",
+      "source": "41fefcacb36d8d19ee072cdd6e4fa024202f9984",
+      "toolkit": "05facb22b33c24c1bb4f5f166d25b420b448a989",
+      "framework": "874c104ccbfc2cdab816f8f2e1f47320b2c952ab",
+      "workflow": ".github/workflows/build-packages.yml",
+      "job": "build",
+      "build_head": "MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED",
+      "artifact": "lawn-settings-preview-x86_64",
+      "source_checks": {
+        "source": "41fefcacb36d8d19ee072cdd6e4fa024202f9984",
+        "native": {
+          "run_id": 51909093380,
+          "artifacts": {}
+        },
+        "result": "success"
+      },
+      "native": {
+        "cargo_lock_sha256": "6fadad882df6393d83f33817c46a26970d60b7bbfb3c92b4e17d0b93e19cccdd",
+        "desktop_sha256": "732b97a29c514d1676682be94109cae5f0f4700330ec8afbd552f7d1f75d3b4e",
+        "notices": {
+          "LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "lawn-toolkit/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "lawn-framework/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt": "368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b",
+          "gpui-fast/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+          "gpui-fast-platform/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+          "gpui-fast-linux/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4"
+        }
+      },
+      "integrated": true
     }
   },
   "panel_upgrade": {
@@ -464,5 +496,6 @@
     "base_provenance_signature_sha256": "8463749b3e5e12b300a85989dec8c9a4fedee2830ea8c5385493f54327a3a76b",
     "archive_sha256": "d9e9ffb52b9485967166875e13c70b8d25f789b805f42460824f3894bd873576",
     "archive_signature_sha256": "fc726054b599f32a3bc46703c20d54eccc758391af82609eb41c957a8af03d1b"
-  }
+  },
+  "initial_settings_base": "5f5d024a131187b9e0611accf82e8cbc2251b9971d0b222e90b71f52016885b9"
 }
