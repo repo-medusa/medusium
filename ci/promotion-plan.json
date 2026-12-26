@@ -157,28 +157,28 @@
       "integrated": true
     },
     "lawn-launcher": {
-      "version": "0.1.0.r1.f995796cc854-1",
-      "source": "f995796cc854313271f74624aa1cb93cc513f188",
+      "version": "0.1.0.r2.d4b0287b4efe-1",
+      "source": "d4b0287b4efe1d3c496d03ca8c25bc1d51ad5ed7",
       "toolkit": "edbce85d17a9bae34b53ed2b3a364877daac7b46",
       "workflow": ".github/workflows/build-packages.yml",
       "job": "build",
       "build_head": "MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED",
       "artifact": "lawn-launcher-preview-x86_64",
       "source_checks": {
-        "source": "f995796cc854313271f74624aa1cb93cc513f188",
+        "source": "d4b0287b4efe1d3c496d03ca8c25bc1d51ad5ed7",
         "result": "not-run",
         "policy": "build-only"
       },
       "integrated": true,
       "native": {
-        "cargo_lock_sha256": "f3e732e563c15cf5e628e80b4e628a2af822b35570f48a37efa339055a70a8d5",
+        "cargo_lock_sha256": "8f0ac3ac2038289b10ee9d06809a96c67814a547a2d4007bd354734d331b93ce",
         "files": {
-          "usr/share/dbus-1/services/ru.medusium.lawn.Launcher.Classic.service": "bfe9ff2ae8dc8c91701853a2ed18972b60c3bfb1bde13dd4f0324e4141c46530",
-          "usr/share/dbus-1/interfaces/ru.medusium.lawn.Launcher1.xml": "a696c1a84764e2f8587b3c52f0883c3ff9a563b35928da2f2d3d9f26b2e7c057",
-          "usr/share/dbus-1/services/ru.medusium.lawn.Launcher.FullScreen.service": "a367f8a1e46168ac1d10b874b0deaa72932032fa43d0d3af4aae841f402cb7f6",
           "usr/share/applications/ru.medusium.lawn.Launcher.FullScreen.desktop": "0d8879e5dc24230761247f2e521d8eb6ad4a208a1f8d78ecbf64947296aca5f7",
-          "usr/share/icons/hicolor/scalable/apps/ru.medusium.lawn.Launcher.svg": "aefddcc05b9e77816ae8335d8315aa23585a3d75cd129b453aab002a0b09988f",
-          "usr/share/applications/ru.medusium.lawn.Launcher.Classic.desktop": "c03ed422d413b32995ba2cbbc79f5d764beb9758ca1cc1f41f5cd08c3c26afb6"
+          "usr/share/dbus-1/services/ru.medusium.lawn.Launcher.Classic.service": "bfe9ff2ae8dc8c91701853a2ed18972b60c3bfb1bde13dd4f0324e4141c46530",
+          "usr/share/dbus-1/services/ru.medusium.lawn.Launcher.FullScreen.service": "a367f8a1e46168ac1d10b874b0deaa72932032fa43d0d3af4aae841f402cb7f6",
+          "usr/share/dbus-1/interfaces/ru.medusium.lawn.Launcher1.xml": "a696c1a84764e2f8587b3c52f0883c3ff9a563b35928da2f2d3d9f26b2e7c057",
+          "usr/share/applications/ru.medusium.lawn.Launcher.Classic.desktop": "c03ed422d413b32995ba2cbbc79f5d764beb9758ca1cc1f41f5cd08c3c26afb6",
+          "usr/share/icons/hicolor/scalable/apps/ru.medusium.lawn.Launcher.svg": "aefddcc05b9e77816ae8335d8315aa23585a3d75cd129b453aab002a0b09988f"
         },
         "notices": {
           "LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
