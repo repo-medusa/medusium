@@ -854,8 +854,8 @@ def test_compositor_after_panel(root, panel_site, home, fingerprint, generation=
                            for key, (name, _) in p.COMPOSITOR_VULKAN_NOTICES.items()}
         with patch.object(p, "COMPOSITOR_VULKAN_NOTICES", fixture_notices):
             test_compositor_after_panel(root, site, home, fingerprint, generation=1)
-    elif generation == 1:
-        test_compositor_after_panel(root, site, home, fingerprint, generation=2)
+    elif generation < 3:
+        test_compositor_after_panel(root, site, home, fingerprint, generation=generation + 1)
 
 
 
@@ -864,8 +864,11 @@ def test_source_qualification_gate():
     import runpy
     gate = runpy.run_path(str(Path(__file__).with_name("wait-lawn-source-qualification.py")))
     source = "1" * 40
-    config = {"source": source, "validation_run_id": 41, "vulkan_run_id": 42}
+    config = {"source": source, "validation_run_id": 41, "vulkan_run_id": 42, "native_vm_run_id": 43}
     gate["validate_config"](config, source)
+    for vm_id in (0, 41, 42, None):
+        with patch.dict(config, {"native_vm_run_id": vm_id}):
+            rejects(lambda: gate["validate_config"](config, source), "unqualified/duplicate VM pin")
     def run(run_id, path, event="push"):
         return {"id": run_id, "head_sha": source, "head_branch": "main", "path": path,
                 "event": event, "head_repository": {"full_name": gate["REPO"]},
@@ -873,6 +876,7 @@ def test_source_qualification_gate():
     runs = {41: run(41, gate["VALIDATE"]), 42: run(42, gate["VULKAN"])}
     vm = run(43, gate["VM"], "workflow_run")
     vm["display_title"] = "Lawn VM from validation 41"
+    runs[43] = vm
     artifacts = {
         41: [f"validation-evidence-{source}", f"lawn-session-stage-{source}"],
         42: [f"vulkan-offscreen-evidence-{source}"],
@@ -880,7 +884,7 @@ def test_source_qualification_gate():
     }
     def get(path):
         if path.startswith("actions/workflows/"):
-            return {"workflow_runs": [vm]}
+            raise AssertionError("unexpected public workflow run listing")
         if path.endswith("/artifacts?per_page=100"):
             run_id = int(path.split("/")[2])
             return {"artifacts": [{"name": name, "id": run_id * 10 + i,
@@ -896,11 +900,19 @@ def test_source_qualification_gate():
     with patch.dict(runs[42], {"status": "in_progress", "conclusion": None}):
         assert verify() is None
     with patch.dict(vm, {"display_title": "Lawn VM from validation 99"}):
+        rejects(verify, "different ordinary validation origin")
+    with patch.dict(vm, {"conclusion": "failure"}):
+        rejects(verify, "failed VM source CI")
+    with patch.dict(vm, {"status": "in_progress", "conclusion": None}):
         assert verify() is None
+    with patch.dict(vm, {"head_branch": "preview"}):
+        rejects(verify, "non-main VM head")
     with patch.dict(artifacts, {43: []}):
         assert verify() is None  # successful-but-skipped VM has no real evidence
     with patch.dict(vm, {"head_sha": "2" * 40}):
-        assert verify() is None
+        rejects(verify, "different VM source head")
+    with patch.dict(vm, {"id": 44}):
+        rejects(verify, "different VM run ID")
     print("Source gate: exact successful ordinary/Vulkan/real VM artifacts required; stale, failed, skipped and pending denied.")
 
 

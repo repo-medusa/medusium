@@ -32,11 +32,10 @@ def valid_id(value):
 
 def validate_config(config, source):
     require(re.fullmatch(r"[0-9a-f]{40}", source) is not None
-            and set(config) == {"source", "validation_run_id", "vulkan_run_id"}
+            and set(config) == {"source", "validation_run_id", "vulkan_run_id", "native_vm_run_id"}
             and config["source"] == source
-            and valid_id(config["validation_run_id"])
-            and valid_id(config["vulkan_run_id"])
-            and config["validation_run_id"] != config["vulkan_run_id"],
+            and all(valid_id(config[k]) for k in ("validation_run_id", "vulkan_run_id", "native_vm_run_id"))
+            and len({config[k] for k in ("validation_run_id", "vulkan_run_id", "native_vm_run_id")}) == 3,
             "Invalid exact source qualification pins")
 
 
@@ -108,22 +107,24 @@ def qualification(config, get, completed):
                           [f"vulkan-offscreen-evidence-{source}"], get, completed)
     if ordinary is None or vulkan is None:
         return None
-    title = f"Lawn VM from validation {ordinary['run_id']}"
-    runs = get("actions/workflows/native-vm.yml/runs?branch=main&per_page=100")
-    for run in runs.get("workflow_runs", []):
-        if run.get("display_title") != title or not valid_id(run.get("id")):
-            continue
-        if run.get("head_sha") != source:
-            continue
-        exact_run(run, run["id"], source, VM, {"workflow_run", "workflow_dispatch"})
-        if run.get("status") != "completed" or run.get("conclusion") != "success":
-            continue
-        artifacts = evidence(get, run["id"], [f"native-vm-evidence-{source}"])
-        if artifacts is not None:
-            return {"source": source, "validation": ordinary, "vulkan": vulkan,
-                    "native_vm": {"run_id": run["id"], "validation_run_id": ordinary["run_id"],
-                                  "artifacts": artifacts}, "result": "success"}
-    return None
+    # The exact matching native VM run is reviewed and pinned before this
+    # package build. Do not repeatedly scan the public workflow run list or
+    # accept a different run after a quota reset. Keep origin/title/source
+    # and actual nonempty VM evidence mandatory.
+    vm_id = config["native_vm_run_id"]
+    vm = get(f"actions/runs/{vm_id}")
+    exact_run(vm, vm_id, source, VM, {"workflow_run", "workflow_dispatch"})
+    require(vm.get("display_title") == f"Lawn VM from validation {ordinary['run_id']}",
+            "Native VM does not belong to the approved ordinary validation")
+    if vm.get("status") != "completed":
+        return None
+    require(vm.get("conclusion") == "success", f"Native VM workflow {vm_id} did not succeed")
+    artifacts = evidence(get, vm_id, [f"native-vm-evidence-{source}"])
+    if artifacts is None:
+        return None
+    return {"source": source, "validation": ordinary, "vulkan": vulkan,
+            "native_vm": {"run_id": vm_id, "validation_run_id": ordinary["run_id"],
+                          "artifacts": artifacts}, "result": "success"}
 
 
 def main():
