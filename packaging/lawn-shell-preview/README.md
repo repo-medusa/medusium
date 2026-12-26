@@ -19,20 +19,24 @@ compile-time locale prefix, preserving the original gettext domains without
 overwriting a C++ Cutefish installation. The pinned Dock's Framework files
 feature and Panel's desktop feature use Toolkit's native-locale adapter.
 Both packages explicitly link `icuuc`, the direct resource API library omitted
-by Arch's `icu-i18n.pc` public link flags. Panel's exact official
+by Arch's `icu-i18n.pc` public link flags. Both clients' exact official
 `gpui-fast-linux` 0.1.24 `.crate` is a checksummed, non-extracted makepkg
-source; the source-owned `prepare-gpui-native.sh` verifies the same SHA-256 and
-applies only the pinned source patch into its ignored dependency directory.
-The locked release uses the default native-protocols feature. The package
-installs original Cutefish BSD and Paper CC-BY-SA-4.0 artwork notices, source
-manifest, GPUI upstream Apache-2.0 license and a `native-deps.tsv` receipt for
-the official archive, patch, Cargo.lock, and artwork manifest. The publisher
-verifies the exact receipt against the reviewed source pin.
+source; each source-owned `prepare-gpui-native.sh` verifies the same SHA-256
+and applies only its pinned patch into an ignored dependency directory.
+The locked release uses the source default native GUI features. Each package
+retains the original Cutefish BSD, Chromium and official GPUI Apache-2.0
+notices. Dock also retains the source patch's Apache-2.0 notice at its own
+source-license path, independently of the official crate's LICENSE; Panel
+preserves the Paper CC-BY-SA-4.0 artwork license. Dock's embedded
+original SVGs have a deterministic relative-path SHA-256 manifest, while
+Panel retains its exact upstream artwork manifest. Both ship `native-deps.tsv`
+with official archive, patch, Cargo.lock and artwork-manifest receipts. The
+publisher verifies the complete envelope against the reviewed source pin.
 
-Panel package versions use `0.1.0.r21.<source-short-SHA>-1` for the first
-upgrade, incrementing the explicit release sequence for later revisions. The
-application CLI version remains 0.1.0. An arbitrary source SHA must not
-control package ordering; the Arch build verifies the upgrade using vercmp.
+Panel uses `0.1.0.r21.<source-short-SHA>-1`; the next Dock update uses
+`0.1.0.r3.<source-short-SHA>-1`. Each explicit sequence advances from its own
+legacy version. The CLI version remains 0.1.0; raw Git hash order must not
+control package ordering. Arch vercmp independently checks strict increase.
 
 Local entry point (from repository root, fresh disposable Arch container):
 

@@ -41,16 +41,18 @@ def make_package(path, name, mutate=None):
         modes, types = {}, {}
         meta = p.PACKAGES[name]
         if "native" in meta:
-            payload[".PKGINFO"] += b"license = BSD-3-Clause\nlicense = Apache-2.0\nlicense = CC-BY-SA-4.0\n"
-            payload[".PKGINFO"] += "".join(f"depend = {d}\n" for d in sorted(p.PANEL_RUNTIME_DEPENDS)).encode()
+            depends, notices, licenses = p.native_policy(name)
+            payload[".PKGINFO"] += "".join(f"license = {lic}\n" for lic in sorted(licenses - {"MIT"})).encode()
+            payload[".PKGINFO"] += "".join(f"depend = {d}\n" for d in sorted(depends)).encode()
             # Data-only fake ELF header; the fixture never executes the program.
-            payload[p.PANEL_EXECUTABLE] = b"\x7fELF\x02\x01\x01" + bytes(9) + struct.pack(
+            executable = f"usr/bin/{name}"
+            payload[executable] = b"\x7fELF\x02\x01\x01" + bytes(9) + struct.pack(
                 "<HHIQQQIHHHHHH", 3, 62, 1, 0x1000, 64, 0, 0, 64, 56, 1, 0, 0, 0) + bytes(56)
-            modes[p.PANEL_EXECUTABLE] = 0o755
-            payload.update(p.panel_receipts(meta))
-            for notice in p.PANEL_NOTICES:
-                payload[p.PANEL_NOTICE_PREFIX + notice] = b"synthetic notice\n"
-            for file in p.panel_payload_files() - payload.keys():
+            modes[executable] = 0o755
+            payload.update(p.native_receipts(meta, name))
+            for notice in notices:
+                payload[f"usr/share/licenses/{name}/" + notice] = b"synthetic notice\n"
+            for file in p.native_payload_files(name) - payload.keys():
                 payload[file] = b"synthetic payload\n"
         if "framework" in meta:
             tsv = f"{name}\t{meta['source']}\nlawn-toolkit\t{meta['toolkit']}\nlawn-framework\t{meta['framework']}\n"
@@ -174,7 +176,7 @@ def test_automatic_selection():
     print("Automatic event test: current main admitted; stale, PR, fork, failed, unknown workflow rejected.")
 
 
-def test_panel_upgrade(approved, support_original):
+def test_panel_upgrade(approved, support_original, follow_dock=False):
     """Real repo-add/vercmp with an isolated replacement feed and test key.
     Fixture metadata deliberately differs from the live migration pin.
     """
@@ -322,12 +324,172 @@ def test_panel_upgrade(approved, support_original):
         with patch.object(p, "fetch", side_effect=fixture_fetch):
             rejects(lambda: p.prepare(manual), "same-version manual replay")
         print("Panel upgrade fixture: strict real vercmp, signed old feed, archive/history preservation, unrelated metadata, rollback, replay and tamper rejection passed.")
+        if follow_dock:
+            test_dock_after_panel(root, site, base, home, fingerprint)
+
+
+def test_dock_after_panel(root, panel_site, historical_base, home, fingerprint):
+    """A second real repo-add promotion must carry the existing retired
+    Panel byte-for-byte. The old Panel feed is no longer an admitted base.
+    Synthetic Dock metadata exercises the strict native receipt policy and
+    retirement lane independently of the later exact production bytes.
+    """
+    prep = root / "dock-input"
+    prep.mkdir()
+    base = prep / "base"
+    shutil.copytree(panel_site, base)
+    repo = base / "x86_64"
+    previous = copy.deepcopy(p.LAWN["lawn-dock"])
+    old_archive = repo / p.filename("lawn-dock")
+    manifest = repo / "lawn-provenance.json"
+    record = {"previous": previous, "base_db_sha256": p.sha(repo / "medusium.db"),
+              "base_files_sha256": p.sha(repo / "medusium.files"),
+              "base_provenance_sha256": p.sha(manifest),
+              "base_provenance_signature_sha256": p.sha(Path(str(manifest) + ".sig")),
+              "archive_sha256": p.sha(old_archive),
+              "archive_signature_sha256": p.sha(Path(str(old_archive) + ".sig"))}
+    p.PLAN["dock_upgrade"] = record
+    p.PLAN["active_upgrade"] = "lawn-dock"
+    new_meta = {**previous, "source": "d" * 40, "version": "0.1.0.r3.dddddddddddd-1", "build_head": "d" * 40,
+                "native": {"gpui_archive_sha256": "1" * 64, "gpui_patch_sha256": "2" * 64,
+                           "cargo_lock_sha256": "3" * 64,
+                           "artwork_manifest_sha256": hashlib.sha256(b"synthetic notice\n").hexdigest(),
+                           "notices": {file: hashlib.sha256(b"synthetic notice\n").hexdigest() for file in p.DOCK_NOTICES}}}
+    p.LAWN["lawn-dock"] = p.PACKAGES["lawn-dock"] = new_meta
+    p.validate_transition("lawn-dock")
+    with patch.dict(new_meta, {"version": "0.1.0.r1.dddddddddddd-1"}):
+        rejects(lambda: p.validate_transition("lawn-dock"), "Dock rollback version")
+    with patch.dict(new_meta, {"version": previous["version"]}):
+        rejects(lambda: p.validate_transition("lawn-dock"), "Dock same version")
+    with patch.dict(new_meta, {"source": previous["source"]}):
+        rejects(lambda: p.validate_transition("lawn-dock"), "Dock replayed source")
+    digest = record["base_db_sha256"]
+    old_catalog = p.base_catalog(digest)
+    old, oldfiles, prior = p.verify_base(base, digest)
+    assert p.retired_names(old_catalog) == ("lawn-panel",)
+    assert p.upgrading_component(p.PLAN["panel_upgrade"]["base_db_sha256"]) is None
+    rejects(lambda: p.verify_base(historical_base, p.PLAN["panel_upgrade"]["base_db_sha256"]),
+            "retired Panel transition must not be replayed during Dock upgrade")
+    with patch.dict(record, {"base_db_sha256": "0" * 64}):
+        rejects(lambda: p.verify_base(base, digest), "unapproved current Dock base")
+    panel_paths = p.retired_paths("lawn-panel")
+    panel_record = p.retired_record("lawn-panel")
+    panel_hashes = {relative: p.sha(repo / relative) for relative in panel_paths}
+    missing = repo / panel_paths[-1]
+    original = missing.read_bytes()
+    missing.unlink()
+    rejects(lambda: p.verify_base(base, digest), "missing previously retired Panel evidence")
+    missing.write_bytes(original)
+    old_manifest_bytes = manifest.read_bytes()
+    old_manifest_sig = Path(str(manifest) + ".sig").read_bytes()
+    changed = json.loads(old_manifest_bytes)
+    changed["unexpected_change"] = True
+    manifest.write_text(json.dumps(changed))
+    sign(home, fingerprint, manifest)
+    rejects(lambda: p.verify_base(base, digest), "changed signed current provenance")
+    manifest.write_bytes(old_manifest_bytes)
+    Path(str(manifest) + ".sig").write_bytes(old_manifest_sig)
+    # Independently reject malformed native Dock archives even when every
+    # source and version string is correct. No signer executes their program.
+    malformed = root / "dock-malformed"
+    malformed.mkdir()
+    def negative(label, change):
+        path = malformed / p.filename("lawn-dock")
+        make_package(path, "lawn-dock", change)
+        rejects(lambda: p.verify_package(path, "lawn-dock"), label)
+        path.unlink()
+    executable = "usr/bin/lawn-dock"
+    negative("missing Dock executable", lambda f, m, t: f.pop(executable))
+    negative("Dock setuid", lambda f, m, t: m.update({executable: 0o4755}))
+    negative("Dock foreign install path", lambda f, m, t: f.update({"etc/xdg/autostart/foreign.desktop": b"not allowed"}))
+    negative("Dock symlink executable", lambda f, m, t: t.update({executable: tarfile.SYMTYPE}))
+    negative("Dock non-ELF executable", lambda f, m, t: f.update({executable: b"invalid executable"}))
+    negative("Dock forged runtime dependency", lambda f, m, t: f.update({".PKGINFO": f[".PKGINFO"] + b"depend = libpipewire\n"}))
+    negative("Dock omitted Apache license", lambda f, m, t: f.update({".PKGINFO": f[".PKGINFO"].replace(b"license = Apache-2.0\n", b"")}))
+    negative("Dock package replacement", lambda f, m, t: f.update({".PKGINFO": f[".PKGINFO"] + b"replaces = lawn-panel\n"}))
+    negative("Dock altered artwork evidence", lambda f, m, t: f.update({"usr/share/licenses/lawn-dock/artwork/source-manifest.tsv": b"forged source"}))
+    negative("Dock missing Chromium notice", lambda f, m, t: f.pop("usr/share/licenses/lawn-dock/LICENSES/Chromium-BSD.txt"))
+    negative("Dock missing source Apache patch notice", lambda f, m, t: f.pop("usr/share/licenses/lawn-dock/LICENSES/GPUI-Apache-2.0.txt"))
+    negative("Dock missing official GPUI archive notice", lambda f, m, t: f.pop("usr/share/licenses/lawn-dock/gpui-fast-linux/LICENSE"))
+    negative("Dock missing locale", lambda f, m, t: f.pop("usr/share/lawn-dock/locale/ru/LC_MESSAGES/cutefish-framework.mo"))
+    with patch.dict(new_meta, {"native": {}}):
+        rejects(lambda: p.validate_transition("lawn-dock"), "Dock missing native policy")
+    selected = {"lawn-dock": make_candidate(prep, "lawn-dock")}
+    selection = {"base_db_sha256": digest, "selected": selected}
+    (prep / "selection.json").write_text(json.dumps(selection))
+    with patch.dict(selected, {"lawn-panel": prior["lawn-panel"]}):
+        (prep / "selection.json").write_text(json.dumps(selection))
+        rejects(lambda: p.prepared(prep), "Dock upgrade cannot replace current Panel")
+    (prep / "selection.json").write_text(json.dumps(selection))
+    site = root / "dock-site"
+    args = type("Args", (), {"input": str(prep), "site": str(site)})()
+    os.environ["GITHUB_SHA"] = "d" * 40
+    p.stage(args)
+    result = site / "x86_64"
+    for relative, expected in panel_hashes.items(): p.check_sha(result / relative, expected)
+    dock_history = result / p.retired_prefix("lawn-dock") / "lawn-provenance.json"
+    assert dock_history.read_bytes() == old_manifest_bytes
+    assert (Path(str(dock_history) + ".sig").read_bytes() == old_manifest_sig)
+    current_archive = result / p.filename("lawn-dock")
+    sign(home, fingerprint, current_archive)
+    repo_add(result, current_archive.name)
+    alias_and_sign(result, home, fingerprint)
+    sign(home, fingerprint, result / "lawn-provenance.json")
+    for alias in ("medusium.db", "medusium.files"):
+        shutil.copyfile(result / (alias + ".sig"), result / (alias + ".tar.gz.sig"))
+    p.verify_final(args)
+    after = p.sha(result / "medusium.db")
+    current, currentfiles, currentprov = p.verify_base(site, after)
+    for name in old:
+        if name != "lawn-dock":
+            assert current[name] == old[name] and currentfiles[name] == oldfiles[name]
+        previous_archive = p.filename(name, old_catalog)
+        for f in (previous_archive, previous_archive + ".sig"):
+            assert p.sha(result / f) == p.sha(repo / f)
+    current_manifest = json.loads((result / "lawn-provenance.json").read_text())
+    assert current_manifest["retired_panel"] == panel_record
+    assert current_manifest["retired_dock"] == p.retired_record("lawn-dock")
+    assert currentprov["lawn-panel"] == prior["lawn-panel"]
+    for relative, expected in panel_hashes.items(): p.check_sha(result / relative, expected)
+    damaged = result / panel_paths[-1]
+    original = damaged.read_bytes()
+    damaged.write_bytes(b"tampered retired Panel evidence")
+    rejects(lambda: p.verify_final(args), "lost or changed prior Panel history after Dock upgrade")
+    damaged.write_bytes(original)
+    original = dock_history.read_bytes()
+    dock_history.write_bytes(b"tampered retired Dock provenance")
+    rejects(lambda: p.verify_final(args), "changed new Dock history")
+    dock_history.write_bytes(original)
+
+    def fixture_fetch(relative, dest):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(site / relative, dest)
+    duplicate = type("Args", (), {"input": str(root / "dock-automatic-duplicate"), "base_db_sha256": "",
+        "automatic_run_id": "43", "automatic_head": "d" * 40, "dock_run_id": "", "panel_run_id": "", "compositor_run_id": ""})()
+    with patch.object(p, "automatic_selection", return_value={"lawn-dock": "43", "lawn-panel": "43"}), \
+         patch.object(p, "fetch", side_effect=fixture_fetch), \
+         patch.object(p, "emit_admission") as output, \
+         patch.object(p, "download_artifact", side_effect=AssertionError("unexpected redownload")):
+        p.prepare(duplicate)
+        output.assert_called_once_with(False)
+    manual = type("Args", (), {"input": str(root / "dock-manual-duplicate"), "base_db_sha256": after,
+        "automatic_run_id": "", "automatic_head": "", "dock_run_id": "43", "panel_run_id": "", "compositor_run_id": ""})()
+    with patch.object(p, "fetch", side_effect=fixture_fetch):
+        rejects(lambda: p.prepare(manual), "same Dock version manual replay")
+    print("Sequential Dock upgrade fixture: actual repo-add/vercmp, exact active transition, retained Panel history, Dock retirement, stale feed/replay and tamper checks passed.")
 
 
 def main():
     # Existing additive fixtures still run unchanged. Dedicated migration
     # fixture below supplies its own exact pre-upgrade feed and signatures.
     approved = p.PLAN.pop("panel_upgrade", None)
+    approved_dock = p.PLAN.pop("dock_upgrade", None)
+    p.PLAN.pop("active_upgrade", None)
+    if approved_dock:
+        # Additive and first Panel fixture must begin with the original Dock,
+        # not the later production source or native receipt placeholders.
+        previous = copy.deepcopy(approved_dock["previous"])
+        p.LAWN["lawn-dock"] = p.PACKAGES["lawn-dock"] = previous
     support_original = p.HERE
     test_automatic_selection()
     published = len(sys.argv)==3 and sys.argv[1]=="--published-fixture"
@@ -441,7 +603,7 @@ def main():
         else:
             print("Promotion fixture: live base signatures, admission, immutable ZIP and retained staging passed.")
     if approved and not published:
-        test_panel_upgrade(approved, support_original)
+        test_panel_upgrade(approved, support_original, follow_dock=approved_dock is not None)
 
 
 if __name__ == "__main__":

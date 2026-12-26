@@ -3,21 +3,19 @@
 set -euo pipefail
 [[ $# == 1 && $(id -u) == 0 && -d /out && -z $(find /out -mindepth 1 -print -quit) ]]
 case "$1" in
-    dock) component=dock; commit=02e948b03f2c76af9d9f20fb540777b6cd937a4e; version="0.1.0.r${commit:0:12}-1"; app_id=ru.medusium.lawn.Dock ;;
-    panel) component=panel; commit=c12a0113af788ab675cce9aaaa064b0280261762; version="0.1.0.r21.${commit:0:12}-1"; app_id=ru.medusium.lawn.Panel ;;
+    dock) component=dock; commit=2a082678102e362129eae953de56c5a3d253c9f4; version="0.1.0.r3.${commit:0:12}-1"; legacy='0.1.0.r02e948b03f2c-1'; app_id=ru.medusium.lawn.Dock ;;
+    panel) component=panel; commit=c12a0113af788ab675cce9aaaa064b0280261762; version="0.1.0.r21.${commit:0:12}-1"; legacy='0.1.0.r20e3454c29f4-1'; app_id=ru.medusium.lawn.Panel ;;
     *) exit 2 ;;
 esac
 name="lawn-$component"
+# Unresolved source placeholders must not start a build.
+[[ $commit =~ ^[0-9a-f]{40}$ ]]
 pacman -Syu --needed --noconfirm base-devel git rustup pkgconf python clang gettext vulkan-headers \
     glibc libgcc wayland libxkbcommon libxkbcommon-x11 libxcb libx11 fontconfig freetype2 \
     libglvnd vulkan-icd-loader alsa-lib openssl glib2 icu systemd-libs dbus \
-    mesa vulkan-swrast libpipewire noto-fonts noto-fonts-cjk noto-fonts-emoji
+    mesa vulkan-swrast libpipewire noto-fonts noto-fonts-cjk noto-fonts-emoji patch curl
 pkg-config --exists icu-uc
-if [[ $component == panel ]]; then
-    [[ $commit =~ ^[0-9a-f]{40}$ ]]
-    [[ $(vercmp "$version" '0.1.0.r20e3454c29f4-1') == 1 ]]
-    pacman -S --needed --noconfirm patch curl
-fi
+[[ $(vercmp "$version" "$legacy") == 1 ]]
 useradd --create-home --shell /bin/bash builder
 install -d -o builder -g builder /build /build/runtime
 chmod 700 /build/runtime
@@ -57,28 +55,34 @@ ldd "$binary" | tee /build/shared-libraries.txt
 # Execute the actual packaged GUI-enabled binary, but only side-effect-free
 # entry points. This does not establish live Wayland shell interoperability.
 [[ $(runuser -u builder -- "$binary" --version) == "$app_id 0.1.0" ]]
+receipts="/unpacked/usr/share/$name/native-deps.tsv"
+grep -Fxq $'gpui-fast-linux\t0.1.24\t6cc51a31e5e6ced7a24010af692016d99c3748c5aaa00873e6f9179dd94e24ec' "$receipts"
+[[ $(wc -l < "$receipts") == 4 ]]
+for key in gpui-patch-sha256 cargo-lock-sha256 artwork-manifest-sha256; do
+    grep -Eq "^${key}"$'\t''[0-9a-f]{64}$' "$receipts"
+done
+notices="/unpacked/usr/share/licenses/$name"
+for notice in lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt artwork/source-manifest.tsv gpui-fast-linux/LICENSE; do
+    test -s "$notices/$notice"
+done
+[[ $(sha256sum "$notices/artwork/source-manifest.tsv" | cut -d ' ' -f1) == $(awk -F'\t' '$1=="artwork-manifest-sha256" {print $2}' "$receipts") ]]
+grep -qx 'license = Apache-2.0' /unpacked/.PKGINFO
 if [[ $component == panel ]]; then
-    receipts="/unpacked/usr/share/$name/native-deps.tsv"
-    grep -Fxq $'gpui-fast-linux\t0.1.24\t6cc51a31e5e6ced7a24010af692016d99c3748c5aaa00873e6f9179dd94e24ec' "$receipts"
-    [[ $(wc -l < "$receipts") == 4 ]]
-    for key in gpui-patch-sha256 cargo-lock-sha256 artwork-manifest-sha256; do
-        grep -Eq "^${key}"$'\t''[0-9a-f]{64}$' "$receipts"
-    done
-    notices="/unpacked/usr/share/licenses/$name"
-    for notice in LICENSES/Cutefish-BSD-3-Clause.txt lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt artwork/NOTICE.md artwork/LICENSE.cutefish artwork/LICENSE.paper-CC-BY-SA-4.0 artwork/source-manifest.tsv gpui-fast-linux/LICENSE; do
+    for notice in LICENSES/Cutefish-BSD-3-Clause.txt artwork/NOTICE.md artwork/LICENSE.cutefish artwork/LICENSE.paper-CC-BY-SA-4.0; do
         test -s "$notices/$notice"
     done
-    [[ $(sha256sum "$notices/artwork/source-manifest.tsv" | cut -d ' ' -f1) == $(awk -F'\t' '$1=="artwork-manifest-sha256" {print $2}' "$receipts") ]]
-    grep -qx 'license = Apache-2.0' /unpacked/.PKGINFO
     grep -qx 'license = CC-BY-SA-4.0' /unpacked/.PKGINFO
     test -n "$(runuser -u builder -- "$binary" --clock)"
 else
+    for notice in LICENSES/Cutefish-BSD-3-Clause.txt LICENSES/Cutefish-compositor-BSD-3-Clause.txt LICENSES/Chromium-BSD.txt LICENSES/GPUI-Apache-2.0.txt artwork/README.md; do
+        test -s "$notices/$notice"
+    done
     runuser -u builder -- "$binary" --list
 fi
 install -m644 "$pkg" /out/
 install -m644 /build/.SRCINFO /out/SRCINFO
 install -m644 /build/shared-libraries.txt /out/shared-libraries.txt
 install -m644 "/unpacked/usr/share/$name/source-revisions.tsv" /out/source-revisions.tsv
-printf '%s\n' 'UNSIGNED EXPERIMENTAL CANDIDATE: locked default-GUI release build, archive and CLI checks; source tests are not repeated here. A qualified native Lawn session requires separate validation. Signing requires the verified additive Medusium publisher.' >/out/QUALIFICATION.txt
+printf '%s\n' 'UNSIGNED EXPERIMENTAL CANDIDATE: locked default-GUI release build, archive and CLI checks; source tests are not repeated here. A qualified native Lawn session requires separate validation. Signing requires the verified Medusium publisher.' >/out/QUALIFICATION.txt
 (cd /out && sha256sum ./*.pkg.tar.zst > SHA256SUMS)
 pacman -Q >/out/build-packages.txt
