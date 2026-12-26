@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import time
 import urllib.parse
 
 import promote as p
@@ -271,7 +272,7 @@ def emit(component='', changed=False, publish_run='', fixed=False, base=''):
 def workflow_for(name): return COMP_FLOW if name == 'lawn-compositor' else SHELL_FLOW
 
 
-def pending_action(name, retry):
+def pending_action(name, retry, wait=False):
     # A workflow dispatched by GITHUB_TOKEN may not emit a downstream
     # workflow_run event. Explicitly hand off only its completed exact artifact.
     live = p.github_main()
@@ -279,7 +280,10 @@ def pending_action(name, retry):
     fixed = bool(re.fullmatch(r'[0-9a-f]{40}', approved))
     head = approved if fixed else live
     w = workflow_for(name)
-    runs = gh(p.REPO, f'actions/workflows/{w}/runs?branch=main&head_sha={head}&per_page=25')['workflow_runs']
+    # Fixed artifacts from the former workflows remain available even if
+    # their YAML files have been removed from main.
+    query = f'actions/runs?branch=main&head_sha={head}&per_page=100' if fixed else f'actions/workflows/{w}/runs?branch=main&head_sha={head}&per_page=25'
+    runs = gh(p.REPO,query)['workflow_runs']
     exact = [r for r in runs if r.get('head_sha') == head and r.get('head_branch') == 'main'
              and r.get('event') in {'push','workflow_dispatch'}
              and r.get('head_repository',{}).get('full_name') == p.REPO
@@ -287,6 +291,13 @@ def pending_action(name, retry):
     if not exact:
         return (not fixed, '', fixed)
     r = max(exact,key=lambda x:x['id'])
+    if r.get('status') != 'completed' and wait and fixed:
+        print('Waiting for already-running reviewed package build:',r['id'],flush=True)
+        deadline=time.monotonic()+1500
+        while r.get('status')!='completed':
+            require(time.monotonic()<deadline, 'Existing package build has not completed; rerun release later')
+            time.sleep(10)
+            r=gh(p.REPO,f'actions/runs/{r["id"]}')
     if r.get('status') != 'completed':
         print('Existing package build in progress',r['id']); return (False, '', fixed)
     if r.get('conclusion') == 'success':
@@ -300,7 +311,7 @@ def pending_action(name, retry):
     return (True, '', fixed)
 
 
-def plan_live(retry=False):
+def plan_live(retry=False, single=False):
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp); repo=base/'x86_64'
         for file in ('medusium.db','medusium.db.sig'):
@@ -316,8 +327,22 @@ def plan_live(retry=False):
         pending=p.upgrading_component(db_sha) or p.adding_component(db_sha)
         if pending:
             print('Active signed-base transition already planned:',pending)
-            build, run, fixed = pending_action(pending,retry)
-            emit(pending if build or run else '', publish_run=run, fixed=fixed, base=db_sha if run else '')
+            if single and p.LAWN[pending].get('integrated'):
+                emit(pending)
+                return
+            build, run, fixed = pending_action(pending,retry,wait=single)
+            if single and run and not fixed:
+                result=copy.deepcopy(p.PLAN)
+                result['lawn'][pending]['build_head']=p.github_main()
+                PLAN_PATH.write_text(json.dumps(result,indent=2)+'\n')
+                emit(pending,True,publish_run=run,fixed=True,base=db_sha)
+            elif single and build:
+                result=copy.deepcopy(p.PLAN)
+                result['lawn'][pending].update(workflow='.github/workflows/build-packages.yml',job='build',integrated=True,build_head=PLACEHOLDER)
+                PLAN_PATH.write_text(json.dumps(result,indent=2)+'\n')
+                emit(pending,True)
+            else:
+                emit(pending if build or run else '', publish_run=run, fixed=fixed, base=db_sha if run else '')
             return
         for name in ORDER:
             old=p.LAWN.get(name); src_repo='os-medusa/'+name
@@ -335,6 +360,8 @@ def plan_live(retry=False):
             if proof is None:
                 print('Latest main is not qualified yet:',name,source);continue
             new=build_metadata(name,old,source,proof)
+            if single:
+                new.update(workflow='.github/workflows/build-packages.yml',job='build',integrated=True)
             # Full existing base validator checks historical signatures, receipts,
             # and unchanged Bundle bytes before trusting retirement metadata.
             for file in ('revision','medusium-key.asc','install.sh'):
@@ -399,7 +426,7 @@ def verify_source(name):
 
 
 if __name__=='__main__':
-    a=argparse.ArgumentParser();a.add_argument('mode',choices=['plan','verify-source','settings-preview']);a.add_argument('--component',choices=ORDER);a.add_argument('--retry',action='store_true');args=a.parse_args()
-    if args.mode=='plan': plan_live(args.retry)
+    a=argparse.ArgumentParser();a.add_argument('mode',choices=['plan','verify-source','settings-preview']);a.add_argument('--component',choices=ORDER);a.add_argument('--retry',action='store_true');a.add_argument('--single-workflow',action='store_true');args=a.parse_args()
+    if args.mode=='plan': plan_live(args.retry,args.single_workflow)
     elif args.mode=='settings-preview': settings_preview()
     else: verify_source(args.component)

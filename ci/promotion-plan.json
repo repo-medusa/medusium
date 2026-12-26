@@ -103,8 +103,8 @@
       "source": "c1fa7e939d9368f0100e77785ba6126ceb2f8881",
       "toolkit": "2fb00135b617438773b1311426ea1bd83b1b1967",
       "framework": "874c104ccbfc2cdab816f8f2e1f47320b2c952ab",
-      "workflow": ".github/workflows/build-lawn-shell-preview.yml",
-      "job": "arch-preview (panel)",
+      "workflow": ".github/workflows/build-packages.yml",
+      "job": "build",
       "build_head": "MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED",
       "artifact": "lawn-panel-preview-x86_64",
       "native": {
@@ -141,7 +141,8 @@
           }
         },
         "result": "success"
-      }
+      },
+      "integrated": true
     }
   },
   "panel_upgrade": {

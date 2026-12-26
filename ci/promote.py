@@ -737,13 +737,14 @@ def verify_repo_packages(repo, db, verifier, catalog=None):
 
 
 def archive_names(meta):
+    integrated = {"build-head.txt"} if meta.get("integrated") else set()
     if "framework" in meta:
         return {"SRCINFO", "SHA256SUMS", "source-revisions.tsv", "shared-libraries.txt",
-                "QUALIFICATION.txt", "build-packages.txt"}
+                "QUALIFICATION.txt", "build-packages.txt"} | integrated
     return ({"SRCINFO", "SHA256SUMS", "lawn-compositor-source.txt", "lawn-toolkit-source.txt",
              "QUALIFICATION.txt", "build-packages.txt", "rust-version.txt"}
             | ({"compositor-build-receipt.tsv"} if "compositor" in meta else set())
-            | ({"vulkan-package-smoke.txt"} if compositor_vulkan(meta) else set()))
+            | ({"vulkan-package-smoke.txt"} if compositor_vulkan(meta) else set()) | integrated)
 
 
 def package_sums(repo, db, catalog=None):
@@ -883,6 +884,32 @@ def run_info(name, run_id, current_head=None):
             "artifact": meta["artifact"], "artifact_digest": digest}
 
 
+def integrated_info(name, artifact_id, artifact_digest, head):
+    # Build and admission run in the same trusted main workflow. A successful
+    # build job is a dependency of the separate signing job. The artifact
+    # identity comes from the upload step, and the API/contents are rechecked.
+    run_id = os.environ["GITHUB_RUN_ID"]
+    require(re.fullmatch(r"[1-9][0-9]{0,19}", run_id) and re.fullmatch(r"[1-9][0-9]{0,19}", artifact_id), "Invalid integrated run/artifact")
+    require(re.fullmatch(r"sha256:[0-9a-f]{64}", artifact_digest), "Invalid integrated digest")
+    meta = LAWN[name]
+    require(meta.get("integrated") and meta["workflow"] == ".github/workflows/build-packages.yml" and
+            head == os.environ["MEDUSIUM_PLAN_HEAD"] == github_main(), "Invalid integrated main plan")
+    run = json.loads(command("gh","api",f"repos/{REPO}/actions/runs/{run_id}"))
+    require(run["id"] == int(run_id) and run["head_repository"]["full_name"] == REPO
+            and run["head_branch"] == "main" and run["head_sha"] == os.environ["GITHUB_SHA"]
+            and run["path"] == meta["workflow"] and run["event"] in ("push","workflow_dispatch","schedule"),
+            "Unexpected integrated workflow identity")
+    jobs = json.loads(command("gh","api",f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100"))["jobs"]
+    matches = [j for j in jobs if j["name"] == meta["job"] and j["status"] in ("in_progress","completed")]
+    require(len(matches)==1,"Missing integrated build job")
+    artifacts = json.loads(command("gh","api",f"repos/{REPO}/actions/runs/{run_id}/artifacts?per_page=100"))["artifacts"]
+    found = [a for a in artifacts if a["id"] == int(artifact_id) and a["name"] == meta["artifact"] and a.get("digest") == artifact_digest
+             and not a["expired"] and a["size_in_bytes"] > 0]
+    require(len(found)==1,"Unexpected integrated artifact")
+    return {"run_id":int(run_id),"job_id":matches[0]["id"],"artifact_id":int(artifact_id),"build_head":head,
+            "artifact":meta["artifact"],"artifact_digest":artifact_digest}
+
+
 def download_artifact(info, name, folder):
     # Fetch immutable ZIP by artifact ID, compare GitHub's digest, and extract
     # only the exact flat allowlist rather than arbitrary ZIP paths.
@@ -928,6 +955,8 @@ def validate_artifact(folder, name, info, current_head=None):
             exact_text(folder / "compositor-build-receipt.tsv", compositor_receipt(meta))
             if compositor_vulkan(meta):
                 exact_text(folder / "vulkan-package-smoke.txt", COMPOSITOR_VULKAN_SMOKE)
+    if meta.get("integrated"):
+        exact_text(folder / "build-head.txt", info["build_head"] + "\n")
     if "source_checks" in meta:
         expected = "SOURCE_QUALIFICATION " + json.dumps(meta["source_checks"], sort_keys=True)
         require(expected in (folder / "QUALIFICATION.txt").read_text().splitlines(),
@@ -980,7 +1009,13 @@ def prepare(args):
     requested = {name: getattr(args, name.removeprefix("lawn-") + "_run_id") for name in LAWN}
     requested = {n: v for n, v in requested.items() if v}
     auto_head = ""
-    if args.automatic_run_id:
+    integrated = getattr(args,"integrated_component","")
+    if integrated:
+        require(integrated in LAWN and not requested and not args.automatic_run_id and not args.base_db_sha256,
+                "Unexpected integrated package selection")
+        auto_head=os.environ["MEDUSIUM_PLAN_HEAD"]
+        requested={integrated:os.environ["GITHUB_RUN_ID"]}
+    elif args.automatic_run_id:
         require(not requested and not args.base_db_sha256, "Cannot combine manual and automatic inputs")
         auto_head = args.automatic_head
         requested = automatic_selection(args.automatic_run_id, auto_head, os.environ["GITHUB_SHA"])
@@ -1009,7 +1044,7 @@ def prepare(args):
             require(auto_head, f"{name} already in signed feed; never replace a published archive")
             print("Skip already published verified package:", filename(name))
             continue
-        info = run_info(name, run_id, auto_head or None)
+        info = integrated_info(name,args.integrated_artifact_id,args.integrated_artifact_digest,auto_head) if integrated else run_info(name, run_id, auto_head or None)
         folder = root / "incoming" / name
         folder.mkdir(parents=True)
         download_artifact(info, name, folder)
@@ -1035,7 +1070,7 @@ def prepared(root):
     auto_head = selection.get("automatic_head", "")
     if auto_head:
         require(re.fullmatch(r"[0-9a-f]{40}", auto_head)
-                and auto_head == os.environ["GITHUB_SHA"],
+                and auto_head == os.environ.get("MEDUSIUM_PLAN_HEAD",os.environ["GITHUB_SHA"]),
                 "Prepared automatic admission does not match publisher revision")
     overlap = set(new) & set(old)
     require(new and set(new) <= set(LAWN), "Unsafe package selection")
@@ -1098,7 +1133,7 @@ def stage(args):
     manifest = {"qualification": "experimental", "packages": all_info}
     manifest.update(retired_fields(PACKAGES))
     (repo / "lawn-provenance.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
-    (site / "revision").write_text(os.environ["GITHUB_SHA"] + "\n")
+    (site / "revision").write_text(os.environ.get("MEDUSIUM_PLAN_HEAD",os.environ["GITHUB_SHA"]) + "\n")
     # The actual new database is built by repo-add only after package signatures.
     (repo / "SHA256SUMS").write_text("".join(f"{sha(repo/filename(name))}  {filename(name)}\n"
                                              for name in sorted(set(old) | set(selection["selected"]))))
@@ -1150,6 +1185,9 @@ def main():
     parser.add_argument("--base-db-sha256", default="")
     parser.add_argument("--automatic-run-id", default="")
     parser.add_argument("--automatic-head", default="")
+    parser.add_argument("--integrated-component",default="")
+    parser.add_argument("--integrated-artifact-id",default="")
+    parser.add_argument("--integrated-artifact-digest",default="")
     for name in set(LAWN) | {"lawn-settings"}:
         parser.add_argument("--" + name.removeprefix("lawn-") + "-run-id", default="")
     args = parser.parse_args()

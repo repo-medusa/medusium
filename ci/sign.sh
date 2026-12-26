@@ -21,7 +21,7 @@ unset SIGNING_KEY
 
 cd site/x86_64
 for pkg in "${new_packages[@]}"; do
-    [[ "$pkg" =~ ^lawn-(compositor|dock|panel)-[a-z0-9.]+-[0-9]+-x86_64\.pkg\.tar\.zst$ ]]
+    [[ "$pkg" =~ ^lawn-(compositor|dock|panel|settings)-[a-z0-9.]+-[0-9]+-x86_64\.pkg\.tar\.zst$ ]]
     [[ -f "$pkg" && ! -e "$pkg.sig" ]]
     gpg --batch --local-user "$fingerprint!" --detach-sign "$pkg"
     gpgv --keyring "$GNUPGHOME/public.gpg" "$pkg.sig" "$pkg"

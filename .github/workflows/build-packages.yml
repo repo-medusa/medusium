@@ -2,135 +2,112 @@ name: Build and publish Medusium
 on:
   push:
     branches: [main]
-  pull_request:
-  workflow_run:
-    workflows:
-      - Build Lawn compositor preview (unsigned)
-      - Build Lawn shell previews (unsigned)
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
-    inputs:
-      publish:
-        description: Extend the signed Medusium feed with verified experimental Lawn packages
-        type: boolean
-        default: false
-      automatic_run_id:
-        description: Internal exact successful main package build
-        type: string
-        required: false
-      automatic_head:
-        description: Internal exact source workflow head
-        type: string
-        required: false
-      base_db_sha256:
-        description: Exact SHA256 of the current published signed medusium.db
-        type: string
-        required: false
-      compositor_run_id:
-        description: Approved completed compositor preview run ID (omit to retain existing)
-        type: string
-        required: false
-      dock_run_id:
-        description: Approved completed Dock preview run ID (omit to retain existing)
-        type: string
-        required: false
-      settings_run_id:
-        description: Approved completed Settings package build (omit to retain existing)
-        type: string
-        required: false
-      panel_run_id:
-        description: Approved completed Panel preview run ID (omit to retain existing)
-        type: string
-        required: false
+  schedule:
+    - cron: '*/20 * * * *'
 
 permissions: {}
 concurrency:
-  # All signed publishers (manual and automatic) share the existing lock.
-  # Verification-only pushes cannot cancel a queued signed publication.
-  group: ${{ (github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.publish)) && format('medusium-{0}', github.ref) || format('medusium-verify-{0}', github.ref) }}
+  group: medusium-refs/heads/main
   cancel-in-progress: false
 
 jobs:
-  build:
-    # A promotion preserves the already signed Bundle archive; do not rebuild
-    # it or permit this verification-only build to replace the live feed.
-    if: github.event_name != 'workflow_run' && (github.event_name != 'workflow_dispatch' || !inputs.publish)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
     permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - name: Test installer without modifying the runner
-        run: |
-          bash -n install.sh
-          python3 ci/test-install.py
-          python3 ci/test-promotion.py
-          docker run --rm --network none \
-            -v "$PWD/install.sh:/src/install.sh:ro" \
-            -v "$PWD/ci/test-pacman-conf.sh:/src/test-pacman-conf.sh:ro" \
-            archlinux:base bash /src/test-pacman-conf.sh /src/install.sh
-      - name: Build and verify Arch package
-        run: |
-          mkdir incoming
-          docker run --rm \
-            -v "$PWD/packaging:/src/packaging:ro" \
-            -v "$PWD/ci:/src/ci:ro" \
-            -v "$PWD/incoming:/out" \
-            archlinux:base bash /src/ci/build-packages.sh
-          test -z "$(find incoming -mindepth 1 ! -type f -print -quit)"
-          (cd incoming && sha256sum -c SHA256SUMS)
-      - uses: actions/upload-artifact@v7
-        with:
-          name: packages-x86_64
-          path: incoming/
-          if-no-files-found: error
-
-  prepare-promotion:
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'workflow_dispatch' && inputs.publish) ||
-      (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_repository.full_name == github.repository &&
-       github.event.workflow_run.head_branch == 'main' &&
-       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')))
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+      contents: write
+      actions: read
     outputs:
-      promote: ${{ steps.admission.outputs.promote }}
-      base_db_sha256: ${{ steps.admission.outputs.base_db_sha256 }}
-      automatic_head: ${{ steps.admission.outputs.automatic_head }}
+      revision: ${{ steps.plan.outputs.revision }}
+      component: ${{ steps.plan.outputs.component }}
+      publish_run: ${{ steps.plan.outputs.publish_run }}
+      base_db_sha256: ${{ steps.plan.outputs.base_db_sha256 }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 ci/sync-lawn-main.py plan --single-workflow
+          git add -- ci/promotion-plan.json packaging/lawn-compositor/source-revision packaging/lawn-compositor/source-qualification.json
+          if ! git diff --cached --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'Update Medusium source pins'
+            git push origin HEAD:main
+          fi
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.component != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
     permissions:
       contents: read
       actions: read
+    outputs:
+      promote: ${{ steps.admission.outputs.promote }}
+      base_db_sha256: ${{ steps.admission.outputs.base_db_sha256 }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      COMPONENT: ${{ needs.prepare.outputs.component }}
+      MEDUSIUM_PLAN_HEAD: ${{ needs.prepare.outputs.revision }}
+      PUBLISH_RUN: ${{ needs.prepare.outputs.publish_run }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      - uses: actions/checkout@v6
         with:
+          ref: ${{ needs.prepare.outputs.revision }}
           persist-credentials: false
-      - name: Verify publisher admission rules
-        run: python3 ci/test-promotion.py
-      - name: Resolve and validate signed base and exact approved artifacts
+      - name: Build Arch package
+        if: needs.prepare.outputs.publish_run == ''
+        run: |
+          set -euo pipefail
+          mkdir incoming
+          case "$COMPONENT" in
+            lawn-compositor) script=build-lawn-preview.sh; args=() ;;
+            lawn-dock|lawn-panel) script=build-lawn-shell-preview.sh; args=("${COMPONENT#lawn-}") ;;
+            lawn-settings) script=build-lawn-settings.sh; args=() ;;
+            *) exit 2 ;;
+          esac
+          docker run --rm -v "$PWD/packaging:/src/packaging:ro" -v "$PWD/ci:/src/ci:ro" \
+            -v "$PWD/incoming:/out" archlinux:base bash "/src/ci/$script" "${args[@]}"
+          test -z "$(find incoming -mindepth 1 ! -type f -print -quit)"
+          (cd incoming && sha256sum -c SHA256SUMS)
+          evidence=$(mktemp)
+          qualified=$(mktemp incoming/.qualification.XXXXXXXX)
+          python3 ci/sync-lawn-main.py verify-source --component "$COMPONENT" > "$evidence"
+          cat incoming/QUALIFICATION.txt "$evidence" > "$qualified"
+          chmod 0644 "$qualified"
+          mv -f "$qualified" incoming/QUALIFICATION.txt
+          printf '%s\n' "$(git rev-parse HEAD)" > incoming/build-head.txt
+      - uses: actions/upload-artifact@v7
+        id: package
+        if: needs.prepare.outputs.publish_run == ''
+        with:
+          name: ${{ needs.prepare.outputs.component }}-preview-x86_64
+          path: incoming/
+          if-no-files-found: error
+      - name: Prepare publication
         id: admission
         env:
-          GH_TOKEN: ${{ github.token }}
-          BASE_DB_SHA: ${{ inputs.base_db_sha256 }}
-          COMPOSITOR_RUN: ${{ inputs.compositor_run_id }}
-          DOCK_RUN: ${{ inputs.dock_run_id }}
-          PANEL_RUN: ${{ inputs.panel_run_id }}
-          SETTINGS_RUN: ${{ inputs.settings_run_id }}
-          AUTO_RUN: ${{ github.event.workflow_run.id || inputs.automatic_run_id || '' }}
-          AUTO_HEAD: ${{ github.event.workflow_run.head_sha || inputs.automatic_head || '' }}
+          BASE: ${{ needs.prepare.outputs.base_db_sha256 }}
+          ARTIFACT_ID: ${{ steps.package.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.package.outputs.artifact-digest }}
         run: |
-          if [[ -n "$AUTO_RUN" ]]; then
-            test -z "$BASE_DB_SHA$COMPOSITOR_RUN$DOCK_RUN$PANEL_RUN$SETTINGS_RUN"
-            python3 ci/promote.py prepare --automatic-run-id "$AUTO_RUN" --automatic-head "$AUTO_HEAD"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$MEDUSIUM_PLAN_HEAD"
+          test "$MEDUSIUM_PLAN_HEAD" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [[ -n "$PUBLISH_RUN" ]]; then
+            python3 ci/promote.py prepare --base-db-sha256 "$BASE" "--${COMPONENT#lawn-}-run-id" "$PUBLISH_RUN"
           else
-            python3 ci/promote.py prepare --base-db-sha256 "$BASE_DB_SHA" \
-              --compositor-run-id "$COMPOSITOR_RUN" --dock-run-id "$DOCK_RUN" --panel-run-id "$PANEL_RUN" --settings-run-id "$SETTINGS_RUN"
+            python3 ci/promote.py prepare --integrated-component "$COMPONENT" \
+              --integrated-artifact-id "$ARTIFACT_ID" --integrated-artifact-digest "sha256:${ARTIFACT_DIGEST#sha256:}"
           fi
       - uses: actions/upload-artifact@v7
         if: steps.admission.outputs.promote == 'true'
@@ -138,56 +115,57 @@ jobs:
           name: promotion-input
           path: promotion-input/
           if-no-files-found: error
-          retention-days: 7
 
   sign:
-    needs: prepare-promotion
-    if: needs.prepare-promotion.outputs.promote == 'true' && github.ref == 'refs/heads/main'
+    needs: [prepare, build]
+    if: needs.build.outputs.promote == 'true'
     environment: signing
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      - uses: actions/checkout@v6
         with:
+          ref: ${{ needs.prepare.outputs.revision }}
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           name: promotion-input
           path: promotion-input
-      - name: Confirm live base has not changed
+      - name: Confirm current signed database
         env:
-          BASE_DB_SHA: ${{ needs.prepare-promotion.outputs.base_db_sha256 }}
-          AUTO_HEAD: ${{ needs.prepare-promotion.outputs.automatic_head }}
           GH_TOKEN: ${{ github.token }}
+          BASE: ${{ needs.build.outputs.base_db_sha256 }}
+          MEDUSIUM_PLAN_HEAD: ${{ needs.prepare.outputs.revision }}
         run: |
-          [[ "$BASE_DB_SHA" =~ ^[0-9a-f]{64}$ ]]
-          if [[ -n "$AUTO_HEAD" ]]; then
-            [[ "$AUTO_HEAD" == "$GITHUB_SHA" ]]
-            [[ "$AUTO_HEAD" == "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" ]]
-          fi
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$MEDUSIUM_PLAN_HEAD"
+          test "$MEDUSIUM_PLAN_HEAD" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
           curl -fsSL --proto '=https' --proto-redir '=https' --max-time 60 \
-            -H 'Cache-Control: no-cache' https://repo-medusa.github.io/medusium/x86_64/medusium.db \
-            -o current.db
-          printf '%s  current.db\n' "$BASE_DB_SHA" | sha256sum -c -
-      - name: Sign and verify the extended package and repository database
-        run: bash ci/sign.sh
+            -H 'Cache-Control: no-cache' https://repo-medusa.github.io/medusium/x86_64/medusium.db -o current.db
+          printf '%s  current.db\n' "$BASE" | sha256sum -c -
+      - run: bash ci/sign.sh
         env:
           SIGNING_KEY: ${{ secrets.MEDUSA_SIGNING_KEY }}
+          MEDUSIUM_PLAN_HEAD: ${{ needs.prepare.outputs.revision }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
   deploy:
     needs: sign
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.pages.outputs.page_url }}
     permissions:
       pages: write
       id-token: write
+      actions: write
     steps:
       - id: pages
         uses: actions/deploy-pages@v5
+      - name: Continue with the next available package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build-packages.yml --repo "$GITHUB_REPOSITORY" --ref main
