@@ -1,0 +1,71 @@
+# Maintainer: Medusium
+pkgname=lawn-settings
+pkgdesc='Native Lawn Settings for Linux/Wayland'
+arch=('x86_64')
+url='https://github.com/os-medusa/lawn-settings'
+license=('MIT' 'BSD-3-Clause' 'Apache-2.0')
+depends=('glibc' 'libgcc' 'wayland' 'libxkbcommon' 'libxkbcommon-x11' 'libxcb' 'libx11'
+         'fontconfig' 'freetype2' 'libglvnd' 'vulkan-icd-loader' 'alsa-lib'
+         'openssl' 'glib2' 'icu' 'systemd-libs' 'dbus' 'libpipewire')
+makedepends=('git' 'rustup' 'pkgconf' 'python' 'clang' 'vulkan-headers')
+optdepends=('vulkan-driver: GPU rendering' 'networkmanager: network settings' 'bluez: Bluetooth settings'
+            'pipewire: sound settings' 'upower: battery settings' 'power-profiles-daemon: power profiles'
+            'accountsservice: account settings' 'fprintd: fingerprint information' 'packagekit: update check'
+            'adwaita-icon-theme: settings icons')
+options=('!debug' '!lto')
+: "${MEDUSIUM_CI_DIR:=$(realpath ../../ci)}"
+_pins=$(python3 "$MEDUSIUM_CI_DIR/settings-pins.py" "$MEDUSIUM_CI_DIR/promotion-plan.json") || return 1
+mapfile -t _v <<<"$_pins"
+[[ ${#_v[@]} == 7 ]] || return 1
+_commit=${_v[0]}; _version=${_v[1]}; _toolkit=${_v[2]}; _framework=${_v[3]}
+_lock=${_v[4]}; _desktop=${_v[5]}; _base=${_v[6]}
+pkgver=${_version%-*}; pkgrel=${_version##*-}
+source=("lawn-settings::git+https://github.com/os-medusa/lawn-settings.git#commit=$_commit"
+        "lawn-toolkit::git+https://github.com/os-medusa/lawn-toolkit.git#commit=$_toolkit"
+        "lawn-framework::git+https://github.com/os-medusa/lawn-framework.git#commit=$_framework")
+sha256sums=('SKIP' 'SKIP' 'SKIP')
+_rust=1.101.0
+_env() {
+    export RUSTUP_HOME="$srcdir/rustup" CARGO_HOME="$srcdir/cargo" CARGO_TARGET_DIR="$srcdir/target"
+    export CARGO_NET_GIT_FETCH_WITH_CLI=true RUSTFLAGS="${RUSTFLAGS:-} -l dylib=icuuc"
+}
+prepare() {
+    [[ $(git -C "$srcdir/lawn-settings" rev-parse HEAD) == "$_commit" ]]
+    [[ $(git -C "$srcdir/lawn-toolkit" rev-parse HEAD) == "$_toolkit" ]]
+    [[ $(git -C "$srcdir/lawn-framework" rev-parse HEAD) == "$_framework" ]]
+    cd "$srcdir/lawn-settings"
+    printf '%s  Cargo.lock\n%s  ru.medusium.lawn.Settings.desktop\n' "$_lock" "$_desktop" | sha256sum -c -
+    _env
+    rustup toolchain install "$_rust" --profile minimal --no-self-update
+    cargo +"$_rust" fetch --locked
+}
+build() {
+    cd "$srcdir/lawn-settings"
+    _env
+    cargo +"$_rust" build --frozen --release --bin lawn-settings
+}
+package() {
+    _env
+    cd "$srcdir/lawn-settings"
+    make install DESTDIR="$pkgdir" CARGO_TARGET_DIR="$CARGO_TARGET_DIR"
+    notices="$pkgdir/usr/share/licenses/lawn-settings"
+    install -Dm644 "$srcdir/lawn-toolkit/LICENSE" "$notices/lawn-toolkit/LICENSE"
+    install -Dm644 "$srcdir/lawn-framework/LICENSE" "$notices/lawn-framework/LICENSE"
+    install -Dm644 "$srcdir/lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt" "$notices/lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt"
+    local c
+    for c in gpui-fast gpui-fast-platform gpui-fast-linux; do
+        local licenses=("$CARGO_HOME"/registry/src/*/"$c-0.1.24"/LICENSE)
+        [[ ${#licenses[@]} == 1 ]]
+        printf '%s  %s\n' 5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4 "${licenses[0]}" | sha256sum -c -
+        install -Dm644 "${licenses[0]}" "$notices/$c/LICENSE"
+    done
+    if [[ $_base == yes ]]; then
+        local licenses=("$CARGO_HOME"/registry/src/*/gpui-base-1.1.0/LICENSE-APACHE)
+        [[ ${#licenses[@]} == 1 ]]
+        printf '%s  %s\n' d1b0449e5478c574ba4f686c2656df7fe77d66821a61f8b6ed3378a58ed9a811 "${licenses[0]}" | sha256sum -c -
+        install -Dm644 "${licenses[0]}" "$notices/gpui-base/LICENSE-APACHE"
+    fi
+    install -d "$pkgdir/usr/share/lawn-settings"
+    printf 'lawn-settings\t%s\nlawn-toolkit\t%s\nlawn-framework\t%s\n' "$_commit" "$_toolkit" "$_framework" > "$pkgdir/usr/share/lawn-settings/source-revisions.tsv"
+    printf 'cargo-lock-sha256\t%s\ndesktop-sha256\t%s\n' "$_lock" "$_desktop" > "$pkgdir/usr/share/lawn-settings/native-deps.tsv"
+}

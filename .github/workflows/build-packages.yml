@@ -35,6 +35,10 @@ on:
         description: Approved completed Dock preview run ID (omit to retain existing)
         type: string
         required: false
+      settings_run_id:
+        description: Approved completed Settings package build (omit to retain existing)
+        type: string
+        required: false
       panel_run_id:
         description: Approved completed Panel preview run ID (omit to retain existing)
         type: string
@@ -117,15 +121,16 @@ jobs:
           COMPOSITOR_RUN: ${{ inputs.compositor_run_id }}
           DOCK_RUN: ${{ inputs.dock_run_id }}
           PANEL_RUN: ${{ inputs.panel_run_id }}
+          SETTINGS_RUN: ${{ inputs.settings_run_id }}
           AUTO_RUN: ${{ github.event.workflow_run.id || inputs.automatic_run_id || '' }}
           AUTO_HEAD: ${{ github.event.workflow_run.head_sha || inputs.automatic_head || '' }}
         run: |
           if [[ -n "$AUTO_RUN" ]]; then
-            test -z "$BASE_DB_SHA$COMPOSITOR_RUN$DOCK_RUN$PANEL_RUN"
+            test -z "$BASE_DB_SHA$COMPOSITOR_RUN$DOCK_RUN$PANEL_RUN$SETTINGS_RUN"
             python3 ci/promote.py prepare --automatic-run-id "$AUTO_RUN" --automatic-head "$AUTO_HEAD"
           else
             python3 ci/promote.py prepare --base-db-sha256 "$BASE_DB_SHA" \
-              --compositor-run-id "$COMPOSITOR_RUN" --dock-run-id "$DOCK_RUN" --panel-run-id "$PANEL_RUN"
+              --compositor-run-id "$COMPOSITOR_RUN" --dock-run-id "$DOCK_RUN" --panel-run-id "$PANEL_RUN" --settings-run-id "$SETTINGS_RUN"
           fi
       - uses: actions/upload-artifact@v7
         if: steps.admission.outputs.promote == 'true'

@@ -25,7 +25,7 @@ PLAN_PATH = ROOT / 'ci/promotion-plan.json'
 PLACEHOLDER = 'MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED'
 REV = re.compile(r'[0-9a-f]{40}')
 BASE_SHA = '3de2f30a2c48143ede7656e7aab45684e39734f2f9eb087f4df2c71ac520c594'
-ORDER = ('lawn-dock', 'lawn-panel', 'lawn-compositor')
+ORDER = ('lawn-dock', 'lawn-panel', 'lawn-settings', 'lawn-compositor')
 SHELL_FLOW = 'build-lawn-shell-preview.yml'
 COMP_FLOW = 'build-lawn-preview.yml'
 
@@ -79,6 +79,10 @@ def inspect_source_run(repo, source, workflow, events, run, artifact_names=(), o
     jobs = gh(repo, f'actions/runs/{rid}/jobs?per_page=100')['jobs']
     if not jobs or not all(j.get('conclusion') == 'success' for j in jobs):
         return None
+    if repo=='os-medusa/lawn-settings':
+        if len(jobs)!=1 or jobs[0].get('name')!='native': return None
+        completed={step['name'] for step in jobs[0].get('steps',[]) if step.get('conclusion')=='success'}
+        if not {'Resolve and verify dependency lock','Check exact locked source','Pure tests','Build native executable','Verify CLI and native package staging'} <= completed: return None
     artifacts = gh(repo, f'actions/runs/{rid}/artifacts?per_page=100')['artifacts'] if artifact_names else []
     proof = {}
     for name in artifact_names:
@@ -112,6 +116,9 @@ def source_checks(name, sha):
             return None
         c = exact_source_run(repo, sha, 'native-vm.yml', {'workflow_run','workflow_dispatch'}, [f'native-vm-evidence-{sha}'], a['run_id'])
         return {'source': sha, 'validation': a, 'vulkan': b, 'native_vm': {**c, 'validation_run_id': a['run_id']}, 'result': 'success'} if c else None
+    if name == 'lawn-settings':
+        proof = exact_source_run(repo, sha, 'ci.yml', {'push','workflow_dispatch'})
+        return {'source':sha,'native':proof,'result':'success'} if proof else None
     kind = name.removeprefix('lawn-')
     a = exact_source_run(repo, sha, 'check.yml', {'push'}, ['lawn-panel-visual-captures'] if kind == 'panel' else [])
     b = exact_source_run(repo, sha, 'native-e2e.yml', {'push'}, [f'native-{kind}-integration-{sha}'])
@@ -132,7 +139,56 @@ def get_one(pattern, data, label):
     return found[0]
 
 
+def settings_metadata(old, source, proof, read=source_file):
+    import tomllib
+    repo='os-medusa/lawn-settings'
+    own=lambda path:read(repo,source,path)
+    manifest=tomllib.loads(own('Cargo.toml').decode())
+    deps=manifest['dependencies']
+    toolkit, framework=deps['lawn-toolkit']['rev'],deps['lawn-clients']['rev']
+    require(REV.fullmatch(toolkit) and REV.fullmatch(framework), 'Invalid Settings dependency revisions')
+    lock=own('Cargo.lock')
+    packages=tomllib.loads(lock.decode())['package']
+    def one(name):
+        found=[x for x in packages if x['name']==name]
+        require(len(found)==1,'Invalid Settings dependency identity: '+name)
+        return found[0]
+    for name, reponame, revision in [('lawn-toolkit','lawn-toolkit',toolkit),('lawn-clients','lawn-framework',framework)]:
+        require(one(name).get('source')==f'git+https://github.com/os-medusa/{reponame}?rev={revision}#{revision}', 'Settings lock/source mismatch')
+    for name in ('gpui-fast','gpui-fast-platform','gpui-fast-linux'):
+        package=one(name)
+        require(package['version']=='0.1.24' and package.get('source')=='registry+https://github.com/rust-lang/crates.io-index' and p.HEX.fullmatch(package.get('checksum','')), 'Unqualified Settings GPUI identity')
+    notices={'LICENSE':digest(own('LICENSE')),
+             'lawn-toolkit/LICENSE':digest(read('os-medusa/lawn-toolkit',toolkit,'LICENSE')),
+             'lawn-framework/LICENSE':digest(read('os-medusa/lawn-framework',framework,'LICENSE')),
+             'lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt':digest(read('os-medusa/lawn-framework',framework,'LICENSES/Chromium-BSD-3-Clause.txt'))}
+    for c in ('gpui-fast','gpui-fast-platform','gpui-fast-linux'):
+        notices[c+'/LICENSE']='5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4'
+    if any(x['name']=='gpui-base' for x in packages):
+        b=one('gpui-base')
+        require(b['version']=='1.1.0' and b.get('checksum')==BASE_SHA, 'Unqualified Settings gpui-base')
+        notices[p.GPUI_BASE_NOTICE]=p.GPUI_BASE_NOTICE_SHA
+    version=next_version(old['version'],source) if old else '0.1.0.r1.'+source[:12]+'-1'
+    meta={'version':version,'source':source,'toolkit':toolkit,'framework':framework,
+          'workflow':'.github/workflows/'+SHELL_FLOW,'job':'arch-preview (settings)',
+          'build_head':PLACEHOLDER,'artifact':'lawn-settings-preview-x86_64','source_checks':proof,
+          'native':{'cargo_lock_sha256':digest(lock),'desktop_sha256':digest(own('ru.medusium.lawn.Settings.desktop')),'notices':notices}}
+    p.native_receipts(meta,'lawn-settings')
+    return meta
+
+
+def settings_preview():
+    # Qualification branch only: write a local build plan without touching refs.
+    source=main_sha('os-medusa/lawn-settings')
+    proof=source_checks('lawn-settings',source)
+    require(proof is not None,'Settings source main has not passed native CI')
+    local=copy.deepcopy(p.PLAN)
+    local['lawn']['lawn-settings']=settings_metadata(local['lawn'].get('lawn-settings'),source,proof)
+    PLAN_PATH.write_text(json.dumps(local,indent=2)+'\n')
+
+
 def build_metadata(name, old, source, proof, read=source_file):
+    if name=='lawn-settings': return settings_metadata(old,source,proof,read)
     repo = 'os-medusa/' + name
     def own(path): return read(repo, source, path)
     meta = copy.deepcopy(old)
@@ -254,26 +310,27 @@ def plan_live(retry=False):
             verifier.verify(repo/'medusium.db')
             db_sha=p.sha(repo/'medusium.db')
             db=p.entries(repo/'medusium.db',catalog=p.base_catalog(db_sha))
-            require(set(db)==set(p.PACKAGES),'Signed feed must retain all packages')
+            require(set(db)==set(p.base_catalog(db_sha)),'Signed feed must retain all packages')
         finally:
             verifier.close()
-        pending=p.upgrading_component(db_sha)
+        pending=p.upgrading_component(db_sha) or p.adding_component(db_sha)
         if pending:
             print('Active signed-base transition already planned:',pending)
             build, run, fixed = pending_action(pending,retry)
             emit(pending if build or run else '', publish_run=run, fixed=fixed, base=db_sha if run else '')
             return
         for name in ORDER:
-            old=p.LAWN[name]; src_repo='os-medusa/'+name
+            old=p.LAWN.get(name); src_repo='os-medusa/'+name
             source=main_sha(src_repo)
-            if source==old['source']:
+            if old and source==old['source']:
                 continue
             retired={u['previous']['source'] for t,u in p.upgrades().items() if p.component_for(t)==name}
             if source in retired:
                 print('Refuse retired source replay:', name, source); continue
-            ancestry=gh(src_repo,f'compare/{old["source"]}...{source}?per_page=1')
-            if ancestry.get('status')!='ahead' or ancestry.get('behind_by')!=0:
-                print('Unqualified non-fast-forward main:',name);continue
+            if old:
+                ancestry=gh(src_repo,f'compare/{old["source"]}...{source}?per_page=1')
+                if ancestry.get('status')!='ahead' or ancestry.get('behind_by')!=0:
+                    print('Unqualified non-fast-forward main:',name);continue
             proof=source_checks(name,source)
             if proof is None:
                 print('Latest main is not qualified yet:',name,source);continue
@@ -285,6 +342,15 @@ def plan_live(retry=False):
             for file in ('medusium.files','medusium.files.sig','bundle-source.txt','build-packages.txt','SHA256SUMS'):
                 p.fetch('x86_64/'+file,repo/file)
             p.verify_base(base,db_sha,lambda f:p.fetch('x86_64/'+f,repo/f))
+            if old is None:
+                require(name=='lawn-settings' and 'initial_settings_base' not in p.PLAN, 'Unexpected new package')
+                result=copy.deepcopy(p.PLAN)
+                result['lawn'][name]=new
+                result['initial_settings_base']=db_sha
+                require(main_sha(src_repo)==source,'Source main advanced while resolving')
+                PLAN_PATH.write_text(json.dumps(result,indent=2)+'\n')
+                emit(name,True)
+                return
             archive=repo/p.filename(name)
             record={'previous':old,'base_db_sha256':db_sha,'base_files_sha256':p.sha(repo/'medusium.files'),
                     'base_provenance_sha256':p.sha(repo/'lawn-provenance.json'),
@@ -314,6 +380,8 @@ def verify_source(name):
         specs={'validation': ('validate.yml', {'push'}, [f'validation-evidence-{source}', f'lawn-session-stage-{source}'], None),
                'vulkan': ('vulkan-offscreen.yml', {'push'}, [f'vulkan-offscreen-evidence-{source}'], None),
                'native_vm': ('native-vm.yml', {'workflow_run','workflow_dispatch'}, [f'native-vm-evidence-{source}'], proof['validation']['run_id'])}
+    elif name=='lawn-settings':
+        specs={'native':('ci.yml',{'push','workflow_dispatch'},[],None)}
     else:
         kind=name.removeprefix('lawn-')
         specs={'check': ('check.yml', {'push'}, ['lawn-panel-visual-captures'] if kind=='panel' else [],None),
@@ -331,6 +399,7 @@ def verify_source(name):
 
 
 if __name__=='__main__':
-    a=argparse.ArgumentParser();a.add_argument('mode',choices=['plan','verify-source']);a.add_argument('--component',choices=ORDER);a.add_argument('--retry',action='store_true');args=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument('mode',choices=['plan','verify-source','settings-preview']);a.add_argument('--component',choices=ORDER);a.add_argument('--retry',action='store_true');args=a.parse_args()
     if args.mode=='plan': plan_live(args.retry)
+    elif args.mode=='settings-preview': settings_preview()
     else: verify_source(args.component)

@@ -916,14 +916,42 @@ def test_source_qualification_gate():
     print("Source gate: exact successful ordinary/Vulkan/real VM artifacts required; stale, failed, skipped and pending denied.")
 
 
+def test_settings_payload():
+    # Data-only package fixture: exact Settings desktop, executable, notices
+    # and source receipts; executable content is a synthetic ELF header.
+    name="lawn-settings"
+    notice=hashlib.sha256(b"synthetic notice\n").hexdigest()
+    meta={"version":"0.1.0.r1.aaaaaaaaaaaa-1","source":"a"*40,"toolkit":"b"*40,"framework":"c"*40,
+          "native":{"cargo_lock_sha256":"d"*64,"desktop_sha256":hashlib.sha256(b"synthetic payload\n").hexdigest(),
+                    "notices":{n:notice for n in p.SETTINGS_NOTICES}}}
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(p.PACKAGES,{name:meta}):
+        pkg=Path(tmp)/p.filename(name)
+        make_package(pkg,name)
+        p.verify_package(pkg,name)
+        pkg.unlink()
+        make_package(pkg,name,lambda f,m,t:f.update({p.SETTINGS_DESKTOP:b"forged desktop"}))
+        rejects(lambda:p.verify_package(pkg,name),"Settings modified desktop")
+        pkg.unlink()
+        make_package(pkg,name,lambda f,m,t:f.update({"usr/bin/cutefish-settings":b"unexpected alias"}))
+        rejects(lambda:p.verify_package(pkg,name),"Settings unrelated executable")
+    print("Settings package fixture: exact native receipt, desktop and license payload, altered desktop/alias denied.")
+
+
 def main():
     test_source_qualification_gate()
+    test_settings_payload()
+    # Earlier signed-history fixtures represent the pre-Settings catalog.
+    p.PLAN.pop("initial_settings_base",None)
+    p.LAWN.pop("lawn-settings",None)
+    p.PACKAGES.pop("lawn-settings",None)
     # Existing additive fixtures still run unchanged. Dedicated migration
     # fixture below supplies its own exact pre-upgrade feed and signatures.
     approved = p.PLAN.pop("panel_upgrade", None)
     approved_dock = p.PLAN.pop("dock_upgrade", None)
     p.PLAN.pop("active_upgrade", None)
     approved_repeat = p.PLAN.pop("subsequent_upgrades", None)
+    if approved_repeat is not None:
+        approved_repeat = {k:v for k,v in approved_repeat.items() if not k.startswith("lawn-settings-")}
     approved_compositor = p.PLAN.pop("compositor_upgrade", None)
     if approved_compositor:
         previous_compositor = copy.deepcopy(approved_compositor["previous"])

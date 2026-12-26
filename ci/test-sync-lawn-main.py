@@ -93,6 +93,21 @@ class TestSync(unittest.TestCase):
             self.assertEqual(s.pending_action(name,False),(False,'',False))
             self.assertEqual(s.pending_action(name,True),(True,'',False))
 
+    def test_initial_settings_has_exact_catalog_boundary(self):
+        meta={'version':'0.1.0.r1.aaaaaaaaaaaa-1','source':GOOD,'toolkit':OLD,'framework':OLD,
+              'native':{'cargo_lock_sha256':'b'*64,'desktop_sha256':'c'*64,
+                        'notices':{k:'d'*64 for k in p.SETTINGS_NOTICES}}}
+        name='lawn-settings';digest='1'*64
+        with patch.dict(p.LAWN,{name:meta}), patch.dict(p.PACKAGES,{name:meta}), patch.dict(p.PLAN,{'initial_settings_base':digest}):
+            self.assertEqual(p.adding_component(digest),name)
+            self.assertNotIn(name,p.base_catalog(digest))
+            self.assertIn(name,p.base_catalog('2'*64))
+            self.assertIn(p.SETTINGS_DESKTOP,p.native_payload_files(name,meta))
+            receipts=p.native_receipts(meta,name)
+            self.assertIn(b'cargo-lock-sha256',receipts['usr/share/lawn-settings/native-deps.tsv'])
+            changed=copy.deepcopy(meta);changed['native']['notices'].pop('LICENSE')
+            with self.assertRaises(RuntimeError):p.native_receipts(changed,name)
+
     def test_compositor_receipts_updated_without_weakening_package_envelope(self):
         old=p.LAWN['lawn-compositor'];seen=[]
         def read(repo,sha,path):
