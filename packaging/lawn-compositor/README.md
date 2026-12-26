@@ -6,12 +6,12 @@ that recipe from Git, verifies the commit, and changes only build-host details: 
 exact upstream-validated Rust 1.101.0 toolchain (rather than enabling Arch
 Extra-Testing), and disables stripping/debug splitting, which would otherwise
 invalidate the source package's verified payload hashes. It additionally
-applies a package-only monotonic version, `0.1.1.r2.88a4bfa070e7-1`,
+applies a package-only monotonic version, `0.1.1.r3.95685c4cd6d7-1`,
 because the historical raw Git hash version is not ordered correctly by
 pacman. The compositor executable's upstream version is unchanged.
-The exact source pin is the [Vulkan packaging profile](https://github.com/os-medusa/lawn-compositor/commit/88a4bfa070e74c4ad26c61f89c4400b0842d790f),
-a packaging-only successor to the software-qualified experimental native SDR
-renderer and typed launcher. The build explicitly selects `LAWN_BUILD_VULKAN=1`
+The exact source pin is the [tested Vulkan minimize and Overview correction](https://github.com/os-medusa/lawn-compositor/commit/95685c4cd6d7b2a1596adde9a6fa36ae6e26e3bd),
+successor to the r2 experimental native SDR package. Its packaging profile and
+locked Vulkan feature graph are unchanged. The build explicitly selects `LAWN_BUILD_VULKAN=1`
 and compiles the optional `vulkan` feature alongside ordinary GLES. The default
 `Lawn (Wayland)` session is unchanged; select **Lawn (Vulkan)** at login for
 the opt-in path. The entry executes only `lawn-session --renderer=vulkan`.
@@ -55,6 +55,12 @@ software ICD, plus absent-device, login and missing-ICD refusal. This is not
 a physical native GLES/Vulkan GPU, KMS, HDR, multi-GPU or authentication
 qualification. The upstream recipe retains its
 check() for developers who explicitly run makepkg with checks enabled.
+
+Before uploading the unsigned artifact, the workflow waits for the exact
+approved public source ordinary and Vulkan qualification runs and actual
+matching virtual-session evidence (not merely a skipped successful VM
+workflow). It appends the successful run/artifact IDs to the signed build
+qualification evidence; no source test is repeated in the packaging lane.
 
 The build lane never has a signing key. The separate existing
 `Build and publish Medusium` publisher remains the **only** publisher of

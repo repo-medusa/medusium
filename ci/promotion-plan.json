@@ -10,8 +10,8 @@
   },
   "lawn": {
     "lawn-compositor": {
-      "version": "0.1.1.r2.88a4bfa070e7-1",
-      "source": "88a4bfa070e74c4ad26c61f89c4400b0842d790f",
+      "version": "0.1.1.r3.95685c4cd6d7-1",
+      "source": "95685c4cd6d7b2a1596adde9a6fa36ae6e26e3bd",
       "toolkit": "6e6d8d84eb244cd2f2b67abc627f556a378a10b1",
       "workflow": ".github/workflows/build-lawn-preview.yml",
       "job": "arch-preview",
@@ -123,7 +123,7 @@
     "archive_sha256": "ac2db97b8ecb3a4a1c14e22cbc2665459abd9a79ecc08f1ba7139db01c90adfe",
     "archive_signature_sha256": "ffbb808d5cb3b12c7fab0aeedc314733b7ce483cbb036ebba6b0b139da335b9f"
   },
-  "active_upgrade": "lawn-compositor-r1",
+  "active_upgrade": "lawn-compositor-r2",
   "dock_upgrade": {
     "previous": {
       "version": "0.1.0.r02e948b03f2c-1",
@@ -241,6 +241,52 @@
       "base_provenance_signature_sha256": "5b8aaea3d5bf73574d32ee4fe49d1481143dcb17fc7a0e16be7359104a7d120f",
       "archive_sha256": "ee4c108d976b4ca0586946c97bd23c95da31271028452daf19440ddfc4f8949f",
       "archive_signature_sha256": "25d5622311152e4f2d8aa25234d56dab146bd17124acd560fe540b7ac4a1024f"
+    },
+    "lawn-compositor-r2": {
+      "previous": {
+        "version": "0.1.1.r2.88a4bfa070e7-1",
+        "source": "88a4bfa070e74c4ad26c61f89c4400b0842d790f",
+        "toolkit": "6e6d8d84eb244cd2f2b67abc627f556a378a10b1",
+        "workflow": ".github/workflows/build-lawn-preview.yml",
+        "job": "arch-preview",
+        "build_head": "fc3d74d9b99e0928dddc89f4eaabeef60f9c6374",
+        "artifact": "lawn-compositor-preview-x86_64",
+        "compositor": {
+          "recipe_sha256": "e5ff144505b35aea23e4ed05848daf32f40638c40e97e977049495e18347b9cf",
+          "cargo_lock_sha256": "b7276345db05bcc2ea5de2871d93085c27c2e5e0b2224e98c7d4b470762831f0",
+          "stage_script_sha256": "f665e0e9884952d4817dd058a38fb2f5660641f405b5751321b3ba09f21f9e1f",
+          "verify_stage_sha256": "4bcbe1183f0ac290ff2a0dc340cc9389aa2e955ad7284f887f748cb660e9ed7e",
+          "reference_assets_sha256": "21de324c5ce3677e1d7e0b62f427654d44f11acc89d855ec2a535b041f9df80e",
+          "install_manifest_sha256": "bfee1fb084c197b7a3802295cb8a85fc7da824a6860cec185ce8eca81669baec",
+          "cargo_manifest_sha256": "6c01a70035e05cfa11bbabcd49563d43d414614c1e2eca28de9d7281df50667b",
+          "vulkan_notices_script_sha256": "e5adb91fbbdcb629e2c688bb75650ad802118f267fec630798722439c373ca2e",
+          "renderer_profile_verifier_sha256": "08d3e262f0acc426e9d3b201a3462e7a6d1a51b2e9ade34e77d288d540779e11",
+          "session_desktop_validator_sha256": "b9e906bcd856410c1ad2045609f19ebf071be5630a29fbfca495850265cc472f",
+          "session_desktop_sha256": "13f8a0f5697d311ce793a9c0ebf7efbcf1e2b93d87942b032bab8f576dd24802",
+          "vulkan_desktop_sha256": "ac54064deebedb7690d0a0204c347cc3b830a444b8c30666e747c7770fd0316b",
+          "gles_smoke_sha256": "856e86c98c6e04501d38564813dc445af980291146cbd6747f47f90d5c358077",
+          "vulkan_entry_sha256": "e6ed1a12139dbd4093d66ed222b3582f07ad2d7347a00590d194ce10ab81226b",
+          "vulkan_client_sha256": "8ec258674ae761b610ebc04dbc32b4e192b2c8218ace97ec6ab9ad05b14c9dd3",
+          "vulkan_trace_sha256": "0edd05ce87a9af68b10697ad5d01d4325f084d7a635ce764e9b0b9899d7c163a",
+          "vulkan_settings_sha256": "d686b0584c633db7a467c56235f4bbd1327efa3d67409e0390e1dad3529235a5",
+          "profile": "vulkan-compiled-gles-default",
+          "feature_graph_sha256": "2853243a063f9e6b264a4cdd4c75fbca20d875eec451735d485b1771f91373cc",
+          "ash_archive_sha256": "0bb44936d800fea8f016d7f2311c6a4f97aebd5dc86f09906139ec848cf3a46f",
+          "ash_mit_sha256": "c733ccf8ab25df175a63d9d844677b98e3a5ab8f8de1c1616087e6868a7f948e",
+          "ash_apache_sha256": "0e8a410375e1ee5c75c6198b08b534fec6e5edef766cf971bab4a404542636ab",
+          "scopeguard_archive_sha256": "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49",
+          "scopeguard_mit_sha256": "fb77f0a9c53e473abe5103c8632ef9f0f2874d4fb3f17cb2d8c661aab9cee9d7",
+          "scopeguard_apache_sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "layout_sha256": "9c8df0d096d960d099092ef5d8ef5c3b5636842e27ac644fd49e5c7916d9dca2",
+          "fixed_payload_sha256": "0394d391f5cdeab80509472b18acb086e3fb6affe87165ad9cc740bf07b34be7"
+        }
+      },
+      "base_db_sha256": "9f1999d0e919201f4efaf44d580d315a90f4ea7e9adbac56b0d7b9e2bb7f71ec",
+      "base_files_sha256": "1df12002d7b866ee382dc5c0bc199fbef15061a1e96cc1563f2e9ffe3d1dc697",
+      "base_provenance_sha256": "b939c814003a289b80eec70bd9a08c4f6223d4ca08df505eea32aaa897f5a20e",
+      "base_provenance_signature_sha256": "33c262d1182b75754cbcf7d54900579e28b6b484153e123df4d5f1a81f116e54",
+      "archive_sha256": "276a0fe68f8246214fffee24bc6d459d61ecd23fa927638300a7edc9dbbc6ead",
+      "archive_signature_sha256": "d6d93602fe75d0cde3b6f45823935ec951a870da3b14fe4e6ac9a21aaae9cabe"
     }
   },
   "compositor_upgrade": {

@@ -697,15 +697,16 @@ def test_panel_after_dock(root, dock_site, panel_site, historical_base, home, fi
 
 
 def test_compositor_after_panel(root, panel_site, home, fingerprint, generation=0):
-    vulkan = generation == 1
-    synthetic = "8" if vulkan else "9"
-    prep = root / ("compositor-vulkan-input" if vulkan else "compositor-input")
+    vulkan = generation >= 1
+    synthetic = str(9 - generation)
+    label = f"compositor-r{generation + 1}"
+    prep = root / f"{label}-input"
     prep.mkdir()
     base = prep / "base"
     shutil.copytree(panel_site, base)
     repo = base / "x86_64"
     name = "lawn-compositor"
-    transition = "lawn-compositor-r1" if vulkan else name
+    transition = f"{name}-r{generation}" if vulkan else name
     previous = copy.deepcopy(p.LAWN[name])
     archive = repo / p.filename(name)
     manifest = repo / "lawn-provenance.json"
@@ -736,10 +737,17 @@ def test_compositor_after_panel(root, panel_site, home, fingerprint, generation=
             rejects(lambda: p.validate_transition(transition), "non-monotone or source-unbound compositor version")
     with patch.dict(new_meta, {"source": previous["source"]}):
         rejects(lambda: p.validate_transition(transition), "compositor source replay")
+    if vulkan:
+        for old_id, old_plan in p.upgrades().items():
+            if p.component_for(old_id) == name:
+                with patch.dict(new_meta, {"source": old_plan["previous"]["source"]}):
+                    rejects(lambda: p.validate_transition(transition), "older compositor source replay")
+
     old_catalog = p.base_catalog(digest)
     expected_history = {"lawn-panel", "lawn-dock", "lawn-panel-r21", "lawn-panel-r22"}
     if vulkan:
         expected_history.add("lawn-compositor")
+        expected_history.update(f"lawn-compositor-r{i}" for i in range(1, generation))
     assert set(p.retired_names(old_catalog)) == expected_history
     old, oldfiles, prior = p.verify_base(base, digest)
     historical = {r: p.sha(repo / r) for generation in p.retired_names(old_catalog) for r in p.retired_paths(generation)}
@@ -793,7 +801,7 @@ def test_compositor_after_panel(root, panel_site, home, fingerprint, generation=
         (prep/"selection.json").write_text(json.dumps(selection))
         rejects(lambda: p.prepared(prep), "compositor transition cannot replace Panel")
     (prep/"selection.json").write_text(json.dumps(selection))
-    site = root / ("compositor-vulkan-site" if vulkan else "compositor-site")
+    site = root / f"{label}-site"
     args = type("Args", (), {"input": str(prep), "site": str(site)})()
     os.environ["GITHUB_SHA"] = synthetic * 40
     p.stage(args)
@@ -828,7 +836,7 @@ def test_compositor_after_panel(root, panel_site, home, fingerprint, generation=
     def fixture_fetch(relative, dest):
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(site/relative, dest)
-    duplicate = type("Args", (), {"input": str(root/("compositor-vulkan-auto-duplicate" if vulkan else "compositor-auto-duplicate")), "base_db_sha256": "",
+    duplicate = type("Args", (), {"input": str(root/f"{label}-auto-duplicate"), "base_db_sha256": "",
         "automatic_run_id": "45", "automatic_head": synthetic * 40, "dock_run_id": "", "panel_run_id": "", "compositor_run_id": ""})()
     with patch.object(p, "automatic_selection", return_value={name: "45"}), \
          patch.object(p, "fetch", side_effect=fixture_fetch), \
@@ -836,7 +844,7 @@ def test_compositor_after_panel(root, panel_site, home, fingerprint, generation=
          patch.object(p, "download_artifact", side_effect=AssertionError("unexpected redownload")):
         p.prepare(duplicate)
         output.assert_called_once_with(False)
-    manual = type("Args", (), {"input": str(root/("compositor-vulkan-manual-duplicate" if vulkan else "compositor-manual-duplicate")), "base_db_sha256": after,
+    manual = type("Args", (), {"input": str(root/f"{label}-manual-duplicate"), "base_db_sha256": after,
         "automatic_run_id": "", "automatic_head": "", "dock_run_id": "", "panel_run_id": "", "compositor_run_id": "45"})()
     with patch.object(p, "fetch", side_effect=fixture_fetch):
         rejects(lambda: p.prepare(manual), "same compositor version manual replay")
@@ -846,10 +854,58 @@ def test_compositor_after_panel(root, panel_site, home, fingerprint, generation=
                            for key, (name, _) in p.COMPOSITOR_VULKAN_NOTICES.items()}
         with patch.object(p, "COMPOSITOR_VULKAN_NOTICES", fixture_notices):
             test_compositor_after_panel(root, site, home, fingerprint, generation=1)
+    elif generation == 1:
+        test_compositor_after_panel(root, site, home, fingerprint, generation=2)
 
+
+
+def test_source_qualification_gate():
+    # Cheap test of the public status gate; no GitHub access or source tests.
+    import runpy
+    gate = runpy.run_path(str(Path(__file__).with_name("wait-lawn-source-qualification.py")))
+    source = "1" * 40
+    config = {"source": source, "validation_run_id": 41, "vulkan_run_id": 42}
+    gate["validate_config"](config, source)
+    def run(run_id, path, event="push"):
+        return {"id": run_id, "head_sha": source, "head_branch": "main", "path": path,
+                "event": event, "head_repository": {"full_name": gate["REPO"]},
+                "status": "completed", "conclusion": "success"}
+    runs = {41: run(41, gate["VALIDATE"]), 42: run(42, gate["VULKAN"])}
+    vm = run(43, gate["VM"], "workflow_run")
+    vm["display_title"] = "Lawn VM from validation 41"
+    artifacts = {
+        41: [f"validation-evidence-{source}", f"lawn-session-stage-{source}"],
+        42: [f"vulkan-offscreen-evidence-{source}"],
+        43: [f"native-vm-evidence-{source}"],
+    }
+    def get(path):
+        if path.startswith("actions/workflows/"):
+            return {"workflow_runs": [vm]}
+        if path.endswith("/artifacts?per_page=100"):
+            run_id = int(path.split("/")[2])
+            return {"artifacts": [{"name": name, "id": run_id * 10 + i,
+                                   "expired": False, "size_in_bytes": 123}
+                                  for i, name in enumerate(artifacts[run_id])]}
+        return runs[int(path.rsplit("/", 1)[-1])]
+    verify = lambda: gate["qualification"](config, get, {})
+    assert verify()["native_vm"]["run_id"] == 43
+    with patch.dict(runs[41], {"head_sha": "2" * 40}):
+        rejects(verify, "different source CI head")
+    with patch.dict(runs[42], {"conclusion": "failure"}):
+        rejects(verify, "failed Vulkan source CI")
+    with patch.dict(runs[42], {"status": "in_progress", "conclusion": None}):
+        assert verify() is None
+    with patch.dict(vm, {"display_title": "Lawn VM from validation 99"}):
+        assert verify() is None
+    with patch.dict(artifacts, {43: []}):
+        assert verify() is None  # successful-but-skipped VM has no real evidence
+    with patch.dict(vm, {"head_sha": "2" * 40}):
+        assert verify() is None
+    print("Source gate: exact successful ordinary/Vulkan/real VM artifacts required; stale, failed, skipped and pending denied.")
 
 
 def main():
+    test_source_qualification_gate()
     # Existing additive fixtures still run unchanged. Dedicated migration
     # fixture below supplies its own exact pre-upgrade feed and signatures.
     approved = p.PLAN.pop("panel_upgrade", None)
