@@ -15,6 +15,14 @@ on:
         description: Extend the signed Medusium feed with verified experimental Lawn packages
         type: boolean
         default: false
+      automatic_run_id:
+        description: Internal exact successful main package build
+        type: string
+        required: false
+      automatic_head:
+        description: Internal exact source workflow head
+        type: string
+        required: false
       base_db_sha256:
         description: Exact SHA256 of the current published signed medusium.db
         type: string
@@ -109,10 +117,11 @@ jobs:
           COMPOSITOR_RUN: ${{ inputs.compositor_run_id }}
           DOCK_RUN: ${{ inputs.dock_run_id }}
           PANEL_RUN: ${{ inputs.panel_run_id }}
-          AUTO_RUN: ${{ github.event.workflow_run.id || '' }}
-          AUTO_HEAD: ${{ github.event.workflow_run.head_sha || '' }}
+          AUTO_RUN: ${{ github.event.workflow_run.id || inputs.automatic_run_id || '' }}
+          AUTO_HEAD: ${{ github.event.workflow_run.head_sha || inputs.automatic_head || '' }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+          if [[ -n "$AUTO_RUN" ]]; then
+            test -z "$BASE_DB_SHA$COMPOSITOR_RUN$DOCK_RUN$PANEL_RUN"
             python3 ci/promote.py prepare --automatic-run-id "$AUTO_RUN" --automatic-head "$AUTO_HEAD"
           else
             python3 ci/promote.py prepare --base-db-sha256 "$BASE_DB_SHA" \

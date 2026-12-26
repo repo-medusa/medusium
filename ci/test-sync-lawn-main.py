@@ -45,8 +45,8 @@ class TestSync(unittest.TestCase):
         plan=copy.deepcopy(p.PLAN);old=plan['lawn']['lawn-dock'];new={**old,'source':GOOD,'version':s.next_version(old['version'],GOOD)}
         record={'previous':old,**{k:'c'*64 for k in ('base_db_sha256','base_files_sha256','base_provenance_sha256','base_provenance_signature_sha256','archive_sha256','archive_signature_sha256')}}
         result=s.change_plan(plan,'lawn-dock',new,record)
-        self.assertEqual(result['active_upgrade'],'lawn-dock-r3')
-        self.assertEqual(result['lawn']['lawn-dock']['version'],'0.1.0.r4.aaaaaaaaaaaa-1')
+        self.assertEqual(result['active_upgrade'], 'lawn-dock-r'+old['version'].split('.r')[1].split('.')[0])
+        self.assertEqual(result['lawn']['lawn-dock']['version'],s.next_version(old['version'],GOOD))
         self.assertEqual(result['lawn']['lawn-panel'],plan['lawn']['lawn-panel'])
         self.assertEqual(result['bundle'],plan['bundle'])
         self.assertEqual(pins.pins(result,'dock')[1],new['version'])
@@ -56,7 +56,7 @@ class TestSync(unittest.TestCase):
         with self.assertRaises(RuntimeError):s.next_version('0.1.0.rbad',GOOD)
 
     def test_native_metadata_gathers_independent_source_receipts(self):
-        old=p.LAWN['lawn-dock'];seen=[]
+        old=p.upgrades()['lawn-dock-r3']['previous'];seen=[]
         def read(repo,sha,path):
             seen.append((repo,sha,path))
             if path=='scripts/prepare-deps.sh':return f'toolkit={"d"*40}\nframework={"e"*40}\n'.encode()
@@ -71,6 +71,21 @@ class TestSync(unittest.TestCase):
         self.assertNotIn('usr/share/licenses/lawn-dock/gpui-base/LICENSE-APACHE',p.native_payload_files('lawn-dock',old))
         meta['native']['notices'][p.GPUI_BASE_NOTICE]='0'*64
         with self.assertRaises(RuntimeError):p.native_receipts(meta,'lawn-dock')
+
+    def test_pending_success_dispatches_only_exact_completed_build(self):
+        name='lawn-dock';meta={**p.LAWN[name],'build_head':s.PLACEHOLDER}
+        run=self.run_record(head_repository={'full_name':p.REPO},path=meta['workflow'],event='workflow_dispatch')
+        with patch.dict(p.LAWN,{name:meta}), patch.object(p,'github_main',return_value=GOOD), patch.object(s,'gh',return_value={'workflow_runs':[run]}), patch.object(p,'run_info') as checked:
+            self.assertEqual(s.pending_action(name,False),(False,'41',False))
+            checked.assert_called_once_with(name,'41',GOOD)
+        with patch.dict(p.LAWN,{name:{**meta,'build_head':GOOD}}), patch.object(p,'github_main',return_value=OLD), patch.object(s,'gh',return_value={'workflow_runs':[run]}), patch.object(p,'run_info') as checked:
+            self.assertEqual(s.pending_action(name,False),(False,'41',True))
+            checked.assert_called_once_with(name,'41',None)
+        with patch.dict(p.LAWN,{name:meta}), patch.object(p,'github_main',return_value=GOOD), patch.object(s,'gh',return_value={'workflow_runs':[{**run,'status':'in_progress'}]}):
+            self.assertEqual(s.pending_action(name,False),(False,'',False))
+        with patch.dict(p.LAWN,{name:meta}), patch.object(p,'github_main',return_value=GOOD), patch.object(s,'gh',return_value={'workflow_runs':[dict(run,conclusion='failure')]}):
+            self.assertEqual(s.pending_action(name,False),(False,'',False))
+            self.assertEqual(s.pending_action(name,True),(True,'',False))
 
     def test_compositor_receipts_updated_without_weakening_package_envelope(self):
         old=p.LAWN['lawn-compositor'];seen=[]

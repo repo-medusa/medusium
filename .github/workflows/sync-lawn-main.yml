@@ -1,7 +1,7 @@
 name: Synchronize and build qualified Lawn main
 on:
   schedule:
-    - cron: '7,27,47 * * * *'
+    - cron: '2,7,12,17,22,27,32,37,42,47,52,57 * * * *'
   push:
     branches: [main, automation/qualified-main]
     paths:
@@ -27,7 +27,7 @@ on:
 permissions: {}
 concurrency:
   # Serialize plan advances with the signed publisher, not unsigned builds.
-  group: ${{ github.ref == 'refs/heads/main' && 'medusium-main' || format('medusium-sync-check-{0}', github.ref) }}
+  group: ${{ github.ref == 'refs/heads/main' && 'medusium-refs/heads/main' || format('medusium-sync-check-{0}', github.ref) }}
   cancel-in-progress: false
 jobs:
   verify:
@@ -91,7 +91,7 @@ jobs:
           git commit -m 'Synchronize next qualified Lawn main package'
           git push origin HEAD:main
       - name: Dispatch only the selected package build
-        if: steps.plan.outputs.component != ''
+        if: steps.plan.outputs.component != '' && steps.plan.outputs.publish_run == ''
         env:
           GH_TOKEN: ${{ github.token }}
           COMPONENT: ${{ steps.plan.outputs.component }}
@@ -103,3 +103,26 @@ jobs:
             lawn-dock|lawn-panel) gh workflow run build-lawn-shell-preview.yml --ref main -f component="${COMPONENT#lawn-}" ;;
             *) exit 2 ;;
           esac
+
+      - name: Publish completed package automatically
+        if: steps.plan.outputs.publish_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPONENT: ${{ steps.plan.outputs.component }}
+          RUN: ${{ steps.plan.outputs.publish_run }}
+          FIXED: ${{ steps.plan.outputs.fixed }}
+          BASE: ${{ steps.plan.outputs.base_db_sha256 }}
+        run: |
+          set -euo pipefail
+          head="$(git rev-parse HEAD)"
+          test "$head" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          [[ "$RUN" =~ ^[1-9][0-9]{0,19}$ && "$BASE" =~ ^[0-9a-f]{64}$ ]]
+          if [[ "$FIXED" == true ]]; then
+            case "$COMPONENT" in
+              lawn-compositor|lawn-dock|lawn-panel)
+                gh workflow run build-packages.yml --ref main -f publish=true -f base_db_sha256="$BASE" -f "${COMPONENT#lawn-}_run_id=$RUN" ;;
+              *) exit 2 ;;
+            esac
+          else
+            gh workflow run build-packages.yml --ref main -f publish=true -f automatic_run_id="$RUN" -f automatic_head="$head"
+          fi

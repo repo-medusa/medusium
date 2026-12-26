@@ -54,7 +54,7 @@
       "framework": "65c0f0d0b60c8a990d07ce1803e318060ead1ae1",
       "workflow": ".github/workflows/build-lawn-shell-preview.yml",
       "job": "arch-preview (dock)",
-      "build_head": "MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED",
+      "build_head": "52d3e8b88893bb319d6291e5cc9d7ce8fc31661f",
       "artifact": "lawn-dock-preview-x86_64",
       "native": {
         "gpui_archive_sha256": "6cc51a31e5e6ced7a24010af692016d99c3748c5aaa00873e6f9179dd94e24ec",

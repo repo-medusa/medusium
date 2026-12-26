@@ -199,31 +199,44 @@ def change_plan(plan, name, new, record):
     return result
 
 
-def emit(component='', changed=False):
+def emit(component='', changed=False, publish_run='', fixed=False, base=''):
     out = os.environ.get('GITHUB_OUTPUT')
     if out:
-        with open(out,'a') as f: print(f'component={component}\nchanged={str(changed).lower()}', file=f)
-    print(f'component={component or "none"} changed={changed}')
+        with open(out,'a') as f:
+            print(f'component={component}\nchanged={str(changed).lower()}\npublish_run={publish_run}\nfixed={str(fixed).lower()}\nbase_db_sha256={base}', file=f)
+    print(f'component={component or "none"} changed={changed} publish_run={publish_run or "none"}')
 
 
 def workflow_for(name): return COMP_FLOW if name == 'lawn-compositor' else SHELL_FLOW
 
 
-def pending_build(name, retry):
-    # If a ready plan exists, no second component can advance until the signed
-    # base moves. Never pile up duplicate builds after a failure.
-    head = p.github_main()
+def pending_action(name, retry):
+    # A workflow dispatched by GITHUB_TOKEN may not emit a downstream
+    # workflow_run event. Explicitly hand off only its completed exact artifact.
+    live = p.github_main()
+    approved = p.LAWN[name]['build_head']
+    fixed = bool(re.fullmatch(r'[0-9a-f]{40}', approved))
+    head = approved if fixed else live
     w = workflow_for(name)
     runs = gh(p.REPO, f'actions/workflows/{w}/runs?branch=main&head_sha={head}&per_page=25')['workflow_runs']
-    exact = [r for r in runs if r.get('head_sha') == head and r.get('head_branch') == 'main' and r.get('event') in {'push','workflow_dispatch'}]
+    exact = [r for r in runs if r.get('head_sha') == head and r.get('head_branch') == 'main'
+             and r.get('event') in {'push','workflow_dispatch'}
+             and r.get('head_repository',{}).get('full_name') == p.REPO
+             and r.get('path') == p.LAWN[name]['workflow']]
     if not exact:
-        return True
+        return (not fixed, '', fixed)
     r = max(exact,key=lambda x:x['id'])
     if r.get('status') != 'completed':
-        print('Existing package build in progress',r['id']); return False
-    if not retry:
-        print('Existing build ended; waiting for publication or maintainer retry',r['id'],r.get('conclusion')); return False
-    return True
+        print('Existing package build in progress',r['id']); return (False, '', fixed)
+    if r.get('conclusion') == 'success':
+        # Independently validate job/upload and digest before handoff; publisher
+        # repeats admission against the signed base.
+        p.run_info(name, str(r['id']), None if fixed else live)
+        return (False, str(r['id']), fixed)
+    if not retry or fixed:
+        print('Existing build failed; waiting for maintainer retry',r['id'],r.get('conclusion'))
+        return (False, '', fixed)
+    return (True, '', fixed)
 
 
 def plan_live(retry=False):
@@ -242,7 +255,8 @@ def plan_live(retry=False):
         pending=p.upgrading_component(db_sha)
         if pending:
             print('Active signed-base transition already planned:',pending)
-            emit(pending if pending_build(pending,retry) else '')
+            build, run, fixed = pending_action(pending,retry)
+            emit(pending if build or run else '', publish_run=run, fixed=fixed, base=db_sha if run else '')
             return
         for name in ORDER:
             old=p.LAWN[name]; src_repo='os-medusa/'+name
