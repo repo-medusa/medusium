@@ -176,7 +176,7 @@ def test_automatic_selection():
     print("Automatic event test: current main admitted; stale, PR, fork, failed, unknown workflow rejected.")
 
 
-def test_panel_upgrade(approved, support_original, follow_dock=False, follow_repeat=False):
+def test_panel_upgrade(approved, support_original, follow_dock=False, follow_repeat=False, follow_again=False):
     """Real repo-add/vercmp with an isolated replacement feed and test key.
     Fixture metadata deliberately differs from the live migration pin.
     """
@@ -325,10 +325,10 @@ def test_panel_upgrade(approved, support_original, follow_dock=False, follow_rep
             rejects(lambda: p.prepare(manual), "same-version manual replay")
         print("Panel upgrade fixture: strict real vercmp, signed old feed, archive/history preservation, unrelated metadata, rollback, replay and tamper rejection passed.")
         if follow_dock:
-            test_dock_after_panel(root, site, base, home, fingerprint, follow_repeat)
+            test_dock_after_panel(root, site, base, home, fingerprint, follow_repeat, follow_again)
 
 
-def test_dock_after_panel(root, panel_site, historical_base, home, fingerprint, follow_repeat=False):
+def test_dock_after_panel(root, panel_site, historical_base, home, fingerprint, follow_repeat=False, follow_again=False):
     """A second real repo-add promotion must carry the existing retired
     Panel byte-for-byte. The old Panel feed is no longer an admitted base.
     Synthetic Dock metadata exercises the strict native receipt policy and
@@ -478,14 +478,15 @@ def test_dock_after_panel(root, panel_site, historical_base, home, fingerprint, 
         rejects(lambda: p.prepare(manual), "same Dock version manual replay")
     print("Sequential Dock upgrade fixture: actual repo-add/vercmp, exact active transition, retained Panel history, Dock retirement, stale feed/replay and tamper checks passed.")
     if follow_repeat:
-        test_panel_after_dock(root, site, panel_site, historical_base, home, fingerprint)
+        test_panel_after_dock(root, site, panel_site, historical_base, home, fingerprint, follow_again=follow_again)
 
 
-def test_panel_after_dock(root, dock_site, panel_site, historical_base, home, fingerprint):
-    """Third promotion: the same component retires again without replacing
-    either signed Panel r20 or Dock r02 history. Real repo-add and vercmp.
-    """
-    prep = root / "repeat-panel-input"
+def test_panel_after_dock(root, dock_site, panel_site, historical_base, home, fingerprint, follow_again=False, generation=21):
+    """Successive real repo-add/vercmp promotions must append each retired
+    Panel generation while preserving all signed earlier Panel/Dock history."""
+    assert generation in (21, 22)
+    synthetic = "e" if generation == 21 else "f"
+    prep = root / f"repeat-panel-r{generation}-input"
     prep.mkdir()
     base = prep / "base"
     shutil.copytree(dock_site, base)
@@ -494,36 +495,39 @@ def test_panel_after_dock(root, dock_site, panel_site, historical_base, home, fi
     old_archive = repo / p.filename("lawn-panel")
     manifest = repo / "lawn-provenance.json"
     digest = p.sha(repo / "medusium.db")
-    transition = "lawn-panel-r21"
+    transition = f"lawn-panel-r{generation}"
     record = {"previous": previous, "base_db_sha256": digest,
               "base_files_sha256": p.sha(repo / "medusium.files"),
               "base_provenance_sha256": p.sha(manifest),
               "base_provenance_signature_sha256": p.sha(Path(str(manifest) + ".sig")),
               "archive_sha256": p.sha(old_archive),
               "archive_signature_sha256": p.sha(Path(str(old_archive) + ".sig"))}
-    p.PLAN["subsequent_upgrades"] = {transition: record}
+    earlier_generations = tuple(p.upgrades())
+    p.PLAN.setdefault("subsequent_upgrades", {})[transition] = record
     p.PLAN["active_upgrade"] = transition
-    new_meta = {**previous, "source": "e" * 40, "version": "0.1.0.r22.eeeeeeeeeeee-1", "build_head": "e" * 40,
+    new_meta = {**previous, "source": synthetic * 40, "version": f"0.1.0.r{generation + 1}.{synthetic * 12}-1", "build_head": synthetic * 40,
                 "native": {**previous["native"], "gpui_patch_sha256": "4" * 64, "cargo_lock_sha256": "5" * 64}}
     p.LAWN["lawn-panel"] = p.PACKAGES["lawn-panel"] = new_meta
     p.validate_transition(transition)
     assert p.upgrading_transition(digest) == transition and p.upgrading_component(digest) == "lawn-panel"
     old_catalog = p.base_catalog(digest)
-    assert p.retired_names(old_catalog) == ("lawn-panel", "lawn-dock")
-    assert p.retired_names(p.PACKAGES) == ("lawn-panel", "lawn-dock", transition)
-    for prior_plan in (p.PLAN["panel_upgrade"], p.PLAN["dock_upgrade"]):
+    assert p.retired_names(old_catalog) == earlier_generations
+    assert p.retired_names(p.PACKAGES) == (*earlier_generations, transition)
+    for prior_generation in earlier_generations:
+        prior_plan = p.upgrades()[prior_generation]
         assert p.upgrading_transition(prior_plan["base_db_sha256"]) is None
-        with patch.dict(new_meta, {"source": p.PLAN["panel_upgrade"]["previous"]["source"]}):
-            rejects(lambda: p.validate_transition(transition), "first generation source replay")
+        if p.component_for(prior_generation) == "lawn-panel":
+            with patch.dict(new_meta, {"source": prior_plan["previous"]["source"]}):
+                rejects(lambda: p.validate_transition(transition), "retired generation source replay")
     rejects(lambda: p.verify_base(historical_base, p.PLAN["panel_upgrade"]["base_db_sha256"]), "first Panel base rollback")
     rejects(lambda: p.verify_base(panel_site, p.PLAN["dock_upgrade"]["base_db_sha256"]), "pre-Dock base rollback")
-    with patch.dict(new_meta, {"version": "0.1.0.r20.eeeeeeeeeeee-1"}):
+    with patch.dict(new_meta, {"version": f"0.1.0.r20.{synthetic * 12}-1"}):
         rejects(lambda: p.validate_transition(transition), "repeat Panel version rollback")
     with patch.dict(new_meta, {"version": previous["version"]}):
         rejects(lambda: p.validate_transition(transition), "repeat Panel same version")
     with patch.dict(new_meta, {"source": previous["source"]}):
         rejects(lambda: p.validate_transition(transition), "repeat Panel previous source replay")
-    with patch.dict(p.PLAN["subsequent_upgrades"], {"lawn-panel-r22": record}):
+    with patch.dict(p.PLAN["subsequent_upgrades"], {f"lawn-panel-r{generation + 1}": record}):
         rejects(p.upgrades, "mismatched generation ID")
     with patch.dict(record, {"base_db_sha256": p.PLAN["dock_upgrade"]["base_db_sha256"]}):
         rejects(p.upgrades, "duplicate base digest")
@@ -531,11 +535,11 @@ def test_panel_after_dock(root, dock_site, panel_site, historical_base, home, fi
     historical = {r: p.sha(repo / r) for name in p.retired_names(old_catalog) for r in p.retired_paths(name)}
     original_manifest = manifest.read_bytes()
     original_signature = Path(str(manifest) + ".sig").read_bytes()
-    for generation in p.retired_names(old_catalog):
-        r = repo / p.retired_paths(generation)[-1]
+    for generation_name in p.retired_names(old_catalog):
+        r = repo / p.retired_paths(generation_name)[-1]
         original = r.read_bytes()
         r.write_bytes(b"tampered prior retirement")
-        rejects(lambda: p.verify_base(base, digest), f"changed prior {generation} evidence")
+        rejects(lambda: p.verify_base(base, digest), f"changed prior {generation_name} evidence")
         r.write_bytes(original)
     # The exact prior signed manifest, not just its live package entries,
     # is required. A newly signed rewritten history still fails admission.
@@ -553,9 +557,9 @@ def test_panel_after_dock(root, dock_site, panel_site, historical_base, home, fi
         (prep / "selection.json").write_text(json.dumps(selection))
         rejects(lambda: p.prepared(prep), "repeat Panel may not replace Dock")
     (prep / "selection.json").write_text(json.dumps(selection))
-    site = root / "repeat-panel-site"
+    site = root / f"repeat-panel-r{generation}-site"
     args = type("Args", (), {"input": str(prep), "site": str(site)})()
-    os.environ["GITHUB_SHA"] = "e" * 40
+    os.environ["GITHUB_SHA"] = synthetic * 40
     p.stage(args)
     result = site / "x86_64"
     for relative, expected in historical.items(): p.check_sha(result / relative, expected)
@@ -580,32 +584,35 @@ def test_panel_after_dock(root, dock_site, panel_site, historical_base, home, fi
             p.check_sha(result/f, p.sha(repo/f))
     final_manifest = json.loads((result / "lawn-provenance.json").read_text())
     assert {k:v for k,v in final_manifest.items() if k.startswith("retired_")} == p.retired_fields(p.PACKAGES)
-    assert final_manifest["retired_panel"] == json.loads(original_manifest)["retired_panel"]
-    assert final_manifest["retired_dock"] == json.loads(original_manifest)["retired_dock"]
-    assert final_manifest["retired_panel_r21"] == p.retired_record(transition)
-    for generation in p.retired_names(p.PACKAGES):
-        r = result / p.retired_paths(generation)[-1]
+    for generation_name in earlier_generations:
+        key = p.retired_key(generation_name)
+        assert final_manifest[key] == json.loads(original_manifest)[key]
+    assert final_manifest[p.retired_key(transition)] == p.retired_record(transition)
+    for generation_name in p.retired_names(p.PACKAGES):
+        r = result / p.retired_paths(generation_name)[-1]
         original = r.read_bytes()
         r.unlink()
-        rejects(lambda: p.verify_final(args), f"lost {generation} history on final feed")
+        rejects(lambda: p.verify_final(args), f"lost {generation_name} history on final feed")
         r.write_bytes(original)
     for relative, expected in historical.items(): p.check_sha(result / relative, expected)
     def fixture_fetch(relative, dest):
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(site / relative, dest)
-    duplicate = type("Args", (), {"input": str(root / "repeat-panel-automatic-duplicate"), "base_db_sha256": "",
-        "automatic_run_id": "44", "automatic_head": "e" * 40, "dock_run_id": "", "panel_run_id": "", "compositor_run_id": ""})()
+    duplicate = type("Args", (), {"input": str(root / f"repeat-panel-r{generation}-automatic-duplicate"), "base_db_sha256": "",
+        "automatic_run_id": "44", "automatic_head": synthetic * 40, "dock_run_id": "", "panel_run_id": "", "compositor_run_id": ""})()
     with patch.object(p, "automatic_selection", return_value={"lawn-dock": "44", "lawn-panel": "44"}), \
          patch.object(p, "fetch", side_effect=fixture_fetch), \
          patch.object(p, "emit_admission") as output, \
          patch.object(p, "download_artifact", side_effect=AssertionError("unexpected redownload")):
         p.prepare(duplicate)
         output.assert_called_once_with(False)
-    manual = type("Args", (), {"input": str(root / "repeat-panel-manual-duplicate"), "base_db_sha256": after,
+    manual = type("Args", (), {"input": str(root / f"repeat-panel-r{generation}-manual-duplicate"), "base_db_sha256": after,
         "automatic_run_id": "", "automatic_head": "", "dock_run_id": "", "panel_run_id": "44", "compositor_run_id": ""})()
     with patch.object(p, "fetch", side_effect=fixture_fetch):
         rejects(lambda: p.prepare(manual), "same repeat Panel version manual replay")
-    print("Repeated Panel upgrade fixture: all three retirement generations immutable, exact base, no old-source/version replay, real repo-add/vercmp and signed final feed passed.")
+    print(f"Repeated Panel r{generation} -> r{generation + 1} upgrade fixture: {len(p.retired_names(p.PACKAGES))} retirement generations immutable, exact base, no old-source/version replay, real repo-add/vercmp/signed final feed passed.")
+    if follow_again:
+        test_panel_after_dock(root, site, panel_site, historical_base, home, fingerprint, generation=generation + 1)
 
 
 def main():
@@ -737,7 +744,7 @@ def main():
             print("Promotion fixture: live base signatures, admission, immutable ZIP and retained staging passed.")
     if approved and not published:
         test_panel_upgrade(approved, support_original, follow_dock=approved_dock is not None,
-                           follow_repeat=approved_repeat is not None)
+                           follow_repeat=approved_repeat is not None, follow_again=bool(approved_repeat and "lawn-panel-r22" in approved_repeat))
 
 
 if __name__ == "__main__":

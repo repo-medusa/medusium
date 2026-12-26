@@ -12,8 +12,8 @@ case "$LAWN_COMPONENT" in
         ;;
     panel)
         pkgname=lawn-panel
-        _commit=10c91d301d2bc609a9928d01f6ab342bb063d772
-        _release_sequence=22
+        _commit=f88f307fd1ea2799f368b933fccc700be277fa67
+        _release_sequence=23
         _gpui_patch=gpui-fast-linux-0.1.24-panel-native.patch
         _framework=874c104ccbfc2cdab816f8f2e1f47320b2c952ab
         pkgdesc='Lawn native Wayland status panel (development preview)'

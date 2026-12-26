@@ -4,7 +4,7 @@ set -euo pipefail
 [[ $# == 1 && $(id -u) == 0 && -d /out && -z $(find /out -mindepth 1 -print -quit) ]]
 case "$1" in
     dock) component=dock; commit=2a082678102e362129eae953de56c5a3d253c9f4; version="0.1.0.r3.${commit:0:12}-1"; legacy='0.1.0.r02e948b03f2c-1'; app_id=ru.medusium.lawn.Dock ;;
-    panel) component=panel; commit=10c91d301d2bc609a9928d01f6ab342bb063d772; version="0.1.0.r22.${commit:0:12}-1"; legacy='0.1.0.r21.c12a0113af78-1'; app_id=ru.medusium.lawn.Panel ;;
+    panel) component=panel; commit=f88f307fd1ea2799f368b933fccc700be277fa67; version="0.1.0.r23.${commit:0:12}-1"; legacy='0.1.0.r22.10c91d301d2b-1'; app_id=ru.medusium.lawn.Panel ;;
     *) exit 2 ;;
 esac
 name="lawn-$component"
