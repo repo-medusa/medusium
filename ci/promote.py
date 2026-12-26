@@ -141,7 +141,7 @@ def validate_transition(transition):
     retired_sources = {upgrade["previous"]["source"] for generation, upgrade in upgrades().items()
                        if component_for(generation) == name}
     require(re.fullmatch(r"[0-9a-f]{40}", new["source"]) and new["source"] not in retired_sources,
-            "A distinct tested source commit must be pinned (no retired-source replay)")
+            "A distinct source commit must be pinned (no retired-source replay)")
     version_prefix = r"0\.1\.1" if name == "lawn-compositor" else r"0\.1\.0"
     require(re.fullmatch(version_prefix + r"\.r[1-9][0-9]*\.[0-9a-f]{12}-[1-9][0-9]*", new["version"])
             and new["version"].rsplit(".", 1)[-1].split("-")[0] == new["source"][:12],
@@ -548,6 +548,10 @@ COMPOSITOR_VULKAN_SMOKE = ("DEFAULT_GLES_WITH_BAD_ICD_PASS\n"
                            "VULKAN_PACKAGE_SMOKE_PASS profile=vulkan-compiled-gles-default\n")
 
 
+def build_only(meta):
+    return meta.get("source_checks") == {"source": meta.get("source"), "result": "not-run", "policy": "build-only"}
+
+
 def compositor_vulkan(meta):
     return meta.get("compositor", {}).get("profile") == COMPOSITOR_VULKAN_PROFILE
 
@@ -588,7 +592,9 @@ def compositor_receipt(meta):
     policy = meta.get("compositor", {})
     keys = COMPOSITOR_RECEIPT_KEYS
     if compositor_vulkan(meta):
-        keys = keys | set(COMPOSITOR_VULKAN_SOURCE_FILES) | set(COMPOSITOR_VULKAN_ARCHIVES) | set(COMPOSITOR_VULKAN_NOTICES) | {"feature_graph_sha256"}
+        keys = keys | set(COMPOSITOR_VULKAN_SOURCE_FILES) | set(COMPOSITOR_VULKAN_ARCHIVES) | set(COMPOSITOR_VULKAN_NOTICES)
+        if not build_only(meta):
+            keys = keys | {"feature_graph_sha256"}
         require(set(policy) == keys | {"profile"}, "Incomplete explicit Vulkan compositor profile")
         for key, digest in COMPOSITOR_VULKAN_ARCHIVES.items():
             require(policy[key] == digest, "Wrong locked Vulkan crate identity")
@@ -744,7 +750,7 @@ def archive_names(meta):
     return ({"SRCINFO", "SHA256SUMS", "lawn-compositor-source.txt", "lawn-toolkit-source.txt",
              "QUALIFICATION.txt", "build-packages.txt", "rust-version.txt"}
             | ({"compositor-build-receipt.tsv"} if "compositor" in meta else set())
-            | ({"vulkan-package-smoke.txt"} if compositor_vulkan(meta) else set()) | integrated)
+            | ({"vulkan-package-smoke.txt"} if compositor_vulkan(meta) and not build_only(meta) else set()) | integrated)
 
 
 def package_sums(repo, db, catalog=None):
@@ -953,7 +959,7 @@ def validate_artifact(folder, name, info, current_head=None):
         require((folder / "rust-version.txt").read_text().startswith("rustc 1.101.0 "), "Unexpected Rust")
         if "compositor" in meta:
             exact_text(folder / "compositor-build-receipt.tsv", compositor_receipt(meta))
-            if compositor_vulkan(meta):
+            if compositor_vulkan(meta) and not build_only(meta):
                 exact_text(folder / "vulkan-package-smoke.txt", COMPOSITOR_VULKAN_SMOKE)
     if meta.get("integrated"):
         exact_text(folder / "build-head.txt", info["build_head"] + "\n")

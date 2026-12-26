@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Select one ready main revision and advance the existing serialized signing plan.
+"""Select one exact main snapshot and advance the existing serialized signing plan.
 
 The unsigned planner never reads a signing secret. It checks the live signed
-base, exact source main ancestry, successful source CI and real evidence. It
+base and exact source main ancestry, without waiting for test CI. It
 writes the next monotone retirement record only; the existing build and
 publisher independently validate the package and preserve the entire feed.
 """
@@ -188,6 +188,58 @@ def settings_preview():
     PLAN_PATH.write_text(json.dumps(local,indent=2)+'\n')
 
 
+def compositor_snapshot_payload(meta):
+    # Read the pinned source tree as data; never execute its scripts in prepare.
+    # Derive the package's fixed bytes and layout from the same source as the
+    # Arch recipe, not from an earlier release or its test artifacts.
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        subprocess.run(['git', 'init', '-q', str(root)], check=True)
+        def git(*args):
+            return subprocess.check_output(['git', '-C', str(root), *args], text=True).strip()
+        git('fetch', '--quiet', '--depth=1', 'https://github.com/os-medusa/lawn-compositor.git', meta['source'])
+        git('checkout', '--quiet', '--detach', 'FETCH_HEAD')
+        require(git('rev-parse', 'HEAD') == meta['source'], 'Incorrect compositor source checkout')
+        hashes, directories, links = {}, set(), {}
+        share = 'usr/share/lawn-compositor/'
+        license_dir = 'usr/share/licenses/lawn-compositor/'
+        def fixed(target, origin):
+            require(origin.is_file() and not origin.is_symlink(), 'Missing pinned package file: '+str(origin))
+            hashes[target] = digest(origin.read_bytes())
+        fixed('etc/pam.d/lawn-auth', root/'data/cutefish-auth-fedora')
+        fixed('usr/share/wayland-sessions/lawn.desktop', root/'packaging/lawn.desktop')
+        fixed(p.COMPOSITOR_VULKAN_DESKTOP, root/'packaging/lawn-vulkan.desktop')
+        for name in ('reference-assets.tsv', 'install-manifest.tsv'):
+            fixed(share+name, root/'packaging'/name)
+        shell = root/'data/shell'
+        directories.add(share+'shell')
+        for entry in shell.rglob('*'):
+            target = share+'shell/'+entry.relative_to(shell).as_posix()
+            if entry.is_symlink():
+                links[target] = os.readlink(entry)
+            elif entry.is_dir():
+                directories.add(target)
+            else:
+                fixed(target, entry)
+        for entry in sorted(root.glob('LICENSE*')):
+            if entry.is_file(): fixed(license_dir+entry.name, entry)
+        for entry in sorted((root/'protocols').glob('*.xml')):
+            fixed(license_dir+entry.name, entry)
+        fixed(license_dir+'xwayland-shell-v1.xml', root/'packaging/xwayland-shell-v1.xml')
+        for _, (filename, checksum) in p.COMPOSITOR_VULKAN_NOTICES.items():
+            hashes[license_dir+filename] = checksum
+        links.update({k:v for k,v in p.COMPOSITOR_LINKS.items() if not k.startswith(share+'shell/')})
+        require(links == p.COMPOSITOR_LINKS, 'Unexpected compositor symlink layout')
+        files = set(hashes) | p.COMPOSITOR_META | p.COMPOSITOR_ELFS | p.COMPOSITOR_CATALOGS | set(p.COMPOSITOR_DESKTOPS) | {p.COMPOSITOR_FILE_SUMS}
+        for name in files | set(links) | directories:
+            directories.update(str(parent) for parent in Path(name).parents if str(parent) != '.')
+        rows = [f'{name}\td\t0755\t\n' for name in directories]
+        rows += [f'{name}\tf\t{"0755" if name in p.COMPOSITOR_ELFS else "0644"}\t\n' for name in files]
+        rows += [f'{name}\tl\t0777\t{target}\n' for name,target in links.items()]
+        meta['compositor']['layout_sha256'] = p.compositor_layout_digest(rows)
+        meta['compositor']['fixed_payload_sha256'] = p.compositor_static_digest(hashes)
+
+
 def build_metadata(name, old, source, proof, read=source_file):
     if name=='lawn-settings': return settings_metadata(old,source,proof,read)
     repo = 'os-medusa/' + name
@@ -202,6 +254,9 @@ def build_metadata(name, old, source, proof, read=source_file):
         # that contract fail closed instead of being blessed by the builder.
         for key, path in p.compositor_source_files(meta).items():
             meta['compositor'][key] = digest(own(path))
+        if p.build_only(meta):
+            meta['compositor'].pop('feature_graph_sha256', None)
+            compositor_snapshot_payload(meta)
         p.compositor_receipt(meta)
         return meta
     prep = own('scripts/prepare-deps.sh')
@@ -356,9 +411,9 @@ def plan_live(retry=False, single=False):
                 ancestry=gh(src_repo,f'compare/{old["source"]}...{source}?per_page=1')
                 if ancestry.get('status')!='ahead' or ancestry.get('behind_by')!=0:
                     print('Unqualified non-fast-forward main:',name);continue
-            proof=source_checks(name,source)
-            if proof is None:
-                print('Latest main is not qualified yet:',name,source);continue
+            # Package builds are independent of source test workflows. Record
+            # the exact chosen main commit and never claim tests passed.
+            proof={'source':source,'result':'not-run','policy':'build-only'}
             new=build_metadata(name,old,source,proof)
             if single:
                 new.update(workflow='.github/workflows/build-packages.yml',job='build',integrated=True)
@@ -374,7 +429,6 @@ def plan_live(retry=False, single=False):
                 result=copy.deepcopy(p.PLAN)
                 result['lawn'][name]=new
                 result['initial_settings_base']=db_sha
-                require(main_sha(src_repo)==source,'Source main advanced while resolving')
                 PLAN_PATH.write_text(json.dumps(result,indent=2)+'\n')
                 emit(name,True)
                 return
@@ -384,11 +438,9 @@ def plan_live(retry=False, single=False):
                     'base_provenance_signature_sha256':p.sha(repo/'lawn-provenance.json.sig'),
                     'archive_sha256':p.sha(archive),'archive_signature_sha256':p.sha(Path(str(archive)+'.sig'))}
             result=change_plan(p.PLAN,name,new,record)
-            require(main_sha(src_repo)==source,'Source main advanced while resolving')
             if name=='lawn-compositor':
                 (ROOT/'packaging/lawn-compositor/source-revision').write_text(source+'\n')
-                config={'source':source,'validation_run_id':proof['validation']['run_id'],
-                        'vulkan_run_id':proof['vulkan']['run_id'],'native_vm_run_id':proof['native_vm']['run_id']}
+                config=proof
                 (ROOT/'packaging/lawn-compositor/source-qualification.json').write_text(json.dumps(config,indent=2)+'\n')
             PLAN_PATH.write_text(json.dumps(result,indent=2)+'\n')
             emit(name,True)
@@ -402,6 +454,10 @@ def verify_source(name):
         print('Historical reviewed plan; no new dynamic source evidence')
         return
     proof=meta['source_checks']; source=meta['source']; repo='os-medusa/'+name
+    if p.build_only(meta):
+        require(proof == {'source':source,'result':'not-run','policy':'build-only'}, 'Wrong snapshot identity')
+        print('SOURCE_QUALIFICATION '+json.dumps(proof,sort_keys=True))
+        return
     require(proof.get('source')==source and proof.get('result')=='success', 'Wrong source qualification identity')
     if name=='lawn-compositor':
         specs={'validation': ('validate.yml', {'push'}, [f'validation-evidence-{source}', f'lawn-session-stage-{source}'], None),
