@@ -15,15 +15,11 @@ jobs:
   prepare:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 35
     permissions:
       contents: write
-      actions: read
     outputs:
       revision: ${{ steps.plan.outputs.revision }}
-      component: ${{ steps.plan.outputs.component }}
-      publish_run: ${{ steps.plan.outputs.publish_run }}
-      base_db_sha256: ${{ steps.plan.outputs.base_db_sha256 }}
+      plan_failed: ${{ steps.plan.outputs.plan_failed }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -33,93 +29,40 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 ci/sync-lawn-main.py plan --single-workflow
+          python3 ci/batch-release.py plan
           git add -- ci/promotion-plan.json packaging/lawn-compositor/source-revision packaging/lawn-compositor/source-qualification.json
           if ! git diff --cached --quiet; then
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git commit -m 'Update Medusium source pins'
             git push origin HEAD:main
+          elif [[ $GITHUB_EVENT_NAME == schedule ]] && grep -qx 'plan_failed=false' "$GITHUB_OUTPUT" && \
+               [[ $(curl -fsS --retry 3 https://repo-medusa.github.io/medusium/revision) == "$(git rev-parse HEAD)" ]]; then
+            exit 0
           fi
           echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   build:
     needs: prepare
-    if: needs.prepare.outputs.component != ''
+    if: needs.prepare.outputs.revision != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 350
     permissions:
       contents: read
-      actions: read
-    outputs:
-      promote: ${{ steps.admission.outputs.promote }}
-      base_db_sha256: ${{ steps.admission.outputs.base_db_sha256 }}
-    env:
-      GH_TOKEN: ${{ github.token }}
-      COMPONENT: ${{ needs.prepare.outputs.component }}
-      MEDUSIUM_PLAN_HEAD: ${{ needs.prepare.outputs.revision }}
-      PUBLISH_RUN: ${{ needs.prepare.outputs.publish_run }}
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ needs.prepare.outputs.revision }}
           persist-credentials: false
-      - name: Build Arch package
-        if: needs.prepare.outputs.publish_run == ''
-        run: |
-          set -euo pipefail
-          mkdir incoming
-          case "$COMPONENT" in
-            lawn-compositor) script=build-lawn-preview.sh; args=() ;;
-            lawn-dock|lawn-panel) script=build-lawn-shell.sh; args=("${COMPONENT#lawn-}") ;;
-            lawn-settings) script=build-lawn-settings.sh; args=() ;;
-            lawn-launcher) script=build-lawn-launcher.sh; args=() ;;
-            *) exit 2 ;;
-          esac
-          docker run --rm -v "$PWD/packaging:/src/packaging:ro" -v "$PWD/ci:/src/ci:ro" \
-            -v "$PWD/incoming:/out" archlinux:base bash "/src/ci/$script" "${args[@]}"
-          test -z "$(find incoming -mindepth 1 ! -type f -print -quit)"
-          (cd incoming && sha256sum -c SHA256SUMS)
-          evidence=$(mktemp)
-          qualified=$(mktemp incoming/.qualification.XXXXXXXX)
-          python3 ci/sync-lawn-main.py verify-source --component "$COMPONENT" > "$evidence"
-          cat incoming/QUALIFICATION.txt "$evidence" > "$qualified"
-          chmod 0644 "$qualified"
-          mv -f "$qualified" incoming/QUALIFICATION.txt
-          printf '%s\n' "$(git rev-parse HEAD)" > incoming/build-head.txt
+      - run: python3 ci/batch-release.py build
       - uses: actions/upload-artifact@v7
-        id: package
-        if: needs.prepare.outputs.publish_run == ''
         with:
-          name: ${{ needs.prepare.outputs.component }}-preview-x86_64
+          name: packages
           path: incoming/
-          if-no-files-found: error
-      - name: Prepare publication
-        id: admission
-        env:
-          BASE: ${{ needs.prepare.outputs.base_db_sha256 }}
-          ARTIFACT_ID: ${{ steps.package.outputs.artifact-id }}
-          ARTIFACT_DIGEST: ${{ steps.package.outputs.artifact-digest }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$MEDUSIUM_PLAN_HEAD"
-          test "$MEDUSIUM_PLAN_HEAD" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
-          if [[ -n "$PUBLISH_RUN" ]]; then
-            python3 ci/promote.py prepare --base-db-sha256 "$BASE" "--${COMPONENT#lawn-}-run-id" "$PUBLISH_RUN"
-          else
-            python3 ci/promote.py prepare --integrated-component "$COMPONENT" \
-              --integrated-artifact-id "$ARTIFACT_ID" --integrated-artifact-digest "sha256:${ARTIFACT_DIGEST#sha256:}"
-          fi
-      - uses: actions/upload-artifact@v7
-        if: steps.admission.outputs.promote == 'true'
-        with:
-          name: promotion-input
-          path: promotion-input/
           if-no-files-found: error
 
   sign:
     needs: [prepare, build]
-    if: needs.build.outputs.promote == 'true'
     environment: signing
     runs-on: ubuntu-latest
     permissions:
@@ -131,24 +74,13 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: promotion-input
-          path: promotion-input
-      - name: Confirm current signed database
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE: ${{ needs.build.outputs.base_db_sha256 }}
-          MEDUSIUM_PLAN_HEAD: ${{ needs.prepare.outputs.revision }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$MEDUSIUM_PLAN_HEAD"
-          test "$MEDUSIUM_PLAN_HEAD" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
-          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 60 \
-            -H 'Cache-Control: no-cache' https://repo-medusa.github.io/medusium/x86_64/medusium.db -o current.db
-          printf '%s  current.db\n' "$BASE" | sha256sum -c -
-      - run: bash ci/sign.sh
+          name: packages
+          path: incoming
+      - run: bash ci/sign-batch.sh
         env:
           SIGNING_KEY: ${{ secrets.MEDUSA_SIGNING_KEY }}
           MEDUSIUM_PLAN_HEAD: ${{ needs.prepare.outputs.revision }}
+          PLAN_FAILED: ${{ needs.prepare.outputs.plan_failed }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
@@ -162,11 +94,6 @@ jobs:
     permissions:
       pages: write
       id-token: write
-      actions: write
     steps:
       - id: pages
         uses: actions/deploy-pages@v5
-      - name: Continue with the next available package
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run build-packages.yml --repo "$GITHUB_REPOSITORY" --ref main
