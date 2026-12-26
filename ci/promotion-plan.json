@@ -53,13 +53,13 @@
       "integrated": true
     },
     "lawn-dock": {
-      "version": "0.1.0.r4.9ad5046a25b1-1",
-      "source": "9ad5046a25b1497020cee488e99a1e95c0708b96",
-      "toolkit": "2fb00135b617438773b1311426ea1bd83b1b1967",
-      "framework": "65c0f0d0b60c8a990d07ce1803e318060ead1ae1",
-      "workflow": ".github/workflows/build-lawn-shell-preview.yml",
-      "job": "arch-preview (dock)",
-      "build_head": "52d3e8b88893bb319d6291e5cc9d7ce8fc31661f",
+      "version": "0.1.0.r5.fc5e4b682e20-1",
+      "source": "fc5e4b682e20946785f82c4c1afe20a018f84a2a",
+      "toolkit": "edbce85d17a9bae34b53ed2b3a364877daac7b46",
+      "framework": "c1768ac16334df87ec2178bd0c3f8111151603a0",
+      "workflow": ".github/workflows/build-packages.yml",
+      "job": "build",
+      "build_head": "MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED",
       "artifact": "lawn-dock-preview-x86_64",
       "native": {
         "gpui_archive_sha256": "6cc51a31e5e6ced7a24010af692016d99c3748c5aaa00873e6f9179dd94e24ec",
@@ -68,40 +68,26 @@
         "artwork_manifest_sha256": "8c32936e4fc928b2f4406c4764e09dfa3b6ebfae3d2754ceb9d7638d4a90aadb",
         "notices": {
           "lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt": "368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b",
-          "artwork/README.md": "ab473355655458f26f9f25f180e7e97eceedab3f60a4b9df2dbc55dc04e34b06",
-          "artwork/source-manifest.tsv": "8c32936e4fc928b2f4406c4764e09dfa3b6ebfae3d2754ceb9d7638d4a90aadb",
-          "lawn-dock/LICENSE": "ce60dfb19ff459b1ba074271397d9e33afd909414af613c755b54aec69d58ba2",
-          "LICENSES/Cutefish-compositor-BSD-3-Clause.txt": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
-          "LICENSES/Cutefish-BSD-3-Clause.txt": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
-          "lawn-framework/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
-          "LICENSES/GPUI-Apache-2.0.txt": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
-          "lawn-toolkit/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
-          "LICENSES/Chromium-BSD.txt": "368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b",
           "gpui-fast-linux/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+          "LICENSES/Cutefish-BSD-3-Clause.txt": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "LICENSES/Cutefish-compositor-BSD-3-Clause.txt": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "lawn-toolkit/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "lawn-dock/LICENSE": "ce60dfb19ff459b1ba074271397d9e33afd909414af613c755b54aec69d58ba2",
+          "LICENSES/GPUI-Apache-2.0.txt": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+          "artwork/source-manifest.tsv": "8c32936e4fc928b2f4406c4764e09dfa3b6ebfae3d2754ceb9d7638d4a90aadb",
+          "lawn-framework/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "artwork/README.md": "ab473355655458f26f9f25f180e7e97eceedab3f60a4b9df2dbc55dc04e34b06",
+          "LICENSES/Chromium-BSD.txt": "368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b",
           "gpui-base/LICENSE-APACHE": "d1b0449e5478c574ba4f686c2656df7fe77d66821a61f8b6ed3378a58ed9a811",
           "LICENSES/GPUI-Base-Apache-2.0.txt": "d1b0449e5478c574ba4f686c2656df7fe77d66821a61f8b6ed3378a58ed9a811"
         }
       },
       "source_checks": {
-        "source": "9ad5046a25b1497020cee488e99a1e95c0708b96",
-        "check": {
-          "run_id": 51937812312,
-          "artifacts": {}
-        },
-        "native": {
-          "run_id": 51937812275,
-          "artifacts": {
-            "native-dock-integration-9ad5046a25b1497020cee488e99a1e95c0708b96": 17907914986
-          }
-        },
-        "result": "success",
-        "visual": {
-          "run_id": 51937812322,
-          "artifacts": {
-            "dock-original-and-native-visual-9ad5046a25b1497020cee488e99a1e95c0708b96": 17907534233
-          }
-        }
-      }
+        "source": "fc5e4b682e20946785f82c4c1afe20a018f84a2a",
+        "result": "not-run",
+        "policy": "build-only"
+      },
+      "integrated": true
     },
     "lawn-panel": {
       "version": "0.1.0.r24.c1fa7e939d93-1",
@@ -200,7 +186,7 @@
     "archive_sha256": "ac2db97b8ecb3a4a1c14e22cbc2665459abd9a79ecc08f1ba7139db01c90adfe",
     "archive_signature_sha256": "ffbb808d5cb3b12c7fab0aeedc314733b7ce483cbb036ebba6b0b139da335b9f"
   },
-  "active_upgrade": "lawn-compositor-r7",
+  "active_upgrade": "lawn-dock-r4",
   "dock_upgrade": {
     "previous": {
       "version": "0.1.0.r02e948b03f2c-1",
@@ -682,6 +668,65 @@
       "base_provenance_signature_sha256": "50f9de348863417e35ebfb4a20884e22bd2eddaa4d9d33baea63afdc32ec2cc6",
       "archive_sha256": "ab4cc53c5a66c5be36cf146dcfa4d217f9c23d0029735dbdaf7a1a83c9a6ff13",
       "archive_signature_sha256": "700f5e96c4c5f844ebbbcbfe1104e380204107ffdf4517d83d8d986f104bee33"
+    },
+    "lawn-dock-r4": {
+      "previous": {
+        "version": "0.1.0.r4.9ad5046a25b1-1",
+        "source": "9ad5046a25b1497020cee488e99a1e95c0708b96",
+        "toolkit": "2fb00135b617438773b1311426ea1bd83b1b1967",
+        "framework": "65c0f0d0b60c8a990d07ce1803e318060ead1ae1",
+        "workflow": ".github/workflows/build-lawn-shell-preview.yml",
+        "job": "arch-preview (dock)",
+        "build_head": "52d3e8b88893bb319d6291e5cc9d7ce8fc31661f",
+        "artifact": "lawn-dock-preview-x86_64",
+        "native": {
+          "gpui_archive_sha256": "6cc51a31e5e6ced7a24010af692016d99c3748c5aaa00873e6f9179dd94e24ec",
+          "gpui_patch_sha256": "eaf8fe78e071f1628e82701afbe971948b21e8d4d6d3b0f533fd4692896478fd",
+          "cargo_lock_sha256": "f423b6676beaca21a50e8bcacc494dfdabb45aa6a3c0914786979d08766f1f56",
+          "artwork_manifest_sha256": "8c32936e4fc928b2f4406c4764e09dfa3b6ebfae3d2754ceb9d7638d4a90aadb",
+          "notices": {
+            "lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt": "368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b",
+            "artwork/README.md": "ab473355655458f26f9f25f180e7e97eceedab3f60a4b9df2dbc55dc04e34b06",
+            "artwork/source-manifest.tsv": "8c32936e4fc928b2f4406c4764e09dfa3b6ebfae3d2754ceb9d7638d4a90aadb",
+            "lawn-dock/LICENSE": "ce60dfb19ff459b1ba074271397d9e33afd909414af613c755b54aec69d58ba2",
+            "LICENSES/Cutefish-compositor-BSD-3-Clause.txt": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+            "LICENSES/Cutefish-BSD-3-Clause.txt": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+            "lawn-framework/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+            "LICENSES/GPUI-Apache-2.0.txt": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+            "lawn-toolkit/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+            "LICENSES/Chromium-BSD.txt": "368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b",
+            "gpui-fast-linux/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+            "gpui-base/LICENSE-APACHE": "d1b0449e5478c574ba4f686c2656df7fe77d66821a61f8b6ed3378a58ed9a811",
+            "LICENSES/GPUI-Base-Apache-2.0.txt": "d1b0449e5478c574ba4f686c2656df7fe77d66821a61f8b6ed3378a58ed9a811"
+          }
+        },
+        "source_checks": {
+          "source": "9ad5046a25b1497020cee488e99a1e95c0708b96",
+          "check": {
+            "run_id": 51937812312,
+            "artifacts": {}
+          },
+          "native": {
+            "run_id": 51937812275,
+            "artifacts": {
+              "native-dock-integration-9ad5046a25b1497020cee488e99a1e95c0708b96": 17907914986
+            }
+          },
+          "result": "success",
+          "visual": {
+            "run_id": 51937812322,
+            "artifacts": {
+              "dock-original-and-native-visual-9ad5046a25b1497020cee488e99a1e95c0708b96": 17907534233
+            }
+          }
+        }
+      },
+      "base_db_sha256": "4a421f18543ca955418fccc798fcfa2dfdd60d63f0b30abf4e2c1e755e5d34b4",
+      "base_files_sha256": "d5ac3f5745cf0bf4e57ff023cac5b19cdd3d1d1be09e7abfe6846a2cc8f9dc11",
+      "base_provenance_sha256": "9ba721646792acac4d11b4fb629c5ff9c392d0396feed3f9b43eb99aa65d637f",
+      "base_provenance_signature_sha256": "e5f15b93433e11c6045ae48114efae3e5cacbdc8b5c5532c703d7e7ee48f44ba",
+      "archive_sha256": "f45dbf15923d7038770c6c00f0d2dbb418bedde8f6f1d1a5ea4d047f929c928c",
+      "archive_signature_sha256": "fa1c08696501e5cccb377759e471c387e8a0362b8b08db54e5b96ce924678911"
     }
   },
   "compositor_upgrade": {
