@@ -155,6 +155,43 @@
         }
       },
       "integrated": true
+    },
+    "lawn-launcher": {
+      "version": "0.1.0.r1.f995796cc854-1",
+      "source": "f995796cc854313271f74624aa1cb93cc513f188",
+      "toolkit": "edbce85d17a9bae34b53ed2b3a364877daac7b46",
+      "workflow": ".github/workflows/build-packages.yml",
+      "job": "build",
+      "build_head": "MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED",
+      "artifact": "lawn-launcher-preview-x86_64",
+      "source_checks": {
+        "source": "f995796cc854313271f74624aa1cb93cc513f188",
+        "result": "not-run",
+        "policy": "build-only"
+      },
+      "integrated": true,
+      "native": {
+        "cargo_lock_sha256": "f3e732e563c15cf5e628e80b4e628a2af822b35570f48a37efa339055a70a8d5",
+        "files": {
+          "usr/share/dbus-1/services/ru.medusium.lawn.Launcher.Classic.service": "bfe9ff2ae8dc8c91701853a2ed18972b60c3bfb1bde13dd4f0324e4141c46530",
+          "usr/share/dbus-1/interfaces/ru.medusium.lawn.Launcher1.xml": "a696c1a84764e2f8587b3c52f0883c3ff9a563b35928da2f2d3d9f26b2e7c057",
+          "usr/share/dbus-1/services/ru.medusium.lawn.Launcher.FullScreen.service": "a367f8a1e46168ac1d10b874b0deaa72932032fa43d0d3af4aae841f402cb7f6",
+          "usr/share/applications/ru.medusium.lawn.Launcher.FullScreen.desktop": "0d8879e5dc24230761247f2e521d8eb6ad4a208a1f8d78ecbf64947296aca5f7",
+          "usr/share/icons/hicolor/scalable/apps/ru.medusium.lawn.Launcher.svg": "aefddcc05b9e77816ae8335d8315aa23585a3d75cd129b453aab002a0b09988f",
+          "usr/share/applications/ru.medusium.lawn.Launcher.Classic.desktop": "c03ed422d413b32995ba2cbbc79f5d764beb9758ca1cc1f41f5cd08c3c26afb6"
+        },
+        "notices": {
+          "LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "LICENSES/Medusa-MIT.txt": "ce60dfb19ff459b1ba074271397d9e33afd909414af613c755b54aec69d58ba2",
+          "LICENSES/GPUI-Apache-2.0.txt": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+          "THIRD_PARTY_NOTICES.md": "f3c2f671da4fda436c72c2c87727789a875b39907ff1ca93b0092931236ef9b1",
+          "lawn-toolkit/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "gpui-fast/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+          "gpui-fast-platform/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+          "gpui-fast-linux/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+          "gpui-base/LICENSE-APACHE": "d1b0449e5478c574ba4f686c2656df7fe77d66821a61f8b6ed3378a58ed9a811"
+        }
+      }
     }
   },
   "panel_upgrade": {
@@ -789,5 +826,6 @@
     "archive_sha256": "d9e9ffb52b9485967166875e13c70b8d25f789b805f42460824f3894bd873576",
     "archive_signature_sha256": "fc726054b599f32a3bc46703c20d54eccc758391af82609eb41c957a8af03d1b"
   },
-  "initial_settings_base": "5f5d024a131187b9e0611accf82e8cbc2251b9971d0b222e90b71f52016885b9"
+  "initial_settings_base": "5f5d024a131187b9e0611accf82e8cbc2251b9971d0b222e90b71f52016885b9",
+  "initial_launcher_base": "eda0316e40efb133732fa2fd38c786703f207fb04778f6df3552d6fd840bd12e"
 }
