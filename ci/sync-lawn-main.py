@@ -26,7 +26,7 @@ PLAN_PATH = ROOT / 'ci/promotion-plan.json'
 PLACEHOLDER = 'MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED'
 REV = re.compile(r'[0-9a-f]{40}')
 BASE_SHA = '3de2f30a2c48143ede7656e7aab45684e39734f2f9eb087f4df2c71ac520c594'
-ORDER = ('lawn-dock', 'lawn-panel', 'lawn-settings', 'lawn-compositor')
+ORDER = ('lawn-launcher', 'lawn-dock', 'lawn-panel', 'lawn-settings', 'lawn-compositor')
 SHELL_FLOW = 'build-lawn-shell-preview.yml'
 COMP_FLOW = 'build-lawn-preview.yml'
 
@@ -140,6 +140,52 @@ def get_one(pattern, data, label):
     return found[0]
 
 
+def selection_notice(packages, own, read):
+    selected = [package for package in packages if package['name'] == 'lawn-launcher-selection']
+    if not selected:
+        return {}
+    require(len(selected) == 1, 'Ambiguous Launcher selection dependency')
+    match = re.fullmatch(r'git\+https://github\.com/os-medusa/lawn-launcher\?rev=([0-9a-f]{40})#\1', selected[0].get('source',''))
+    require(match is not None and selected[0]['version'] == '0.1.0', 'Wrong Launcher selection dependency identity')
+    notice = digest(own(p.LAUNCHER_SELECTION_NOTICE))
+    require(notice == p.LAUNCHER_SELECTION_NOTICE_SHA == digest(read('os-medusa/lawn-launcher',match[1],'LICENSE')), 'Launcher selection notice mismatch')
+    return {p.LAUNCHER_SELECTION_NOTICE: notice}
+
+
+def launcher_metadata(old, source, proof, read=source_file):
+    import tomllib
+    repo='os-medusa/lawn-launcher'
+    own=lambda path:read(repo,source,path)
+    prep=own('scripts/prepare-deps.sh')
+    toolkit=get_one(r'^revision=([0-9a-f]{40})$',prep,'Launcher Toolkit')
+    tree=get_one(r'^tree=([0-9a-f]{40})$',prep,'Launcher Toolkit tree')
+    # Source revision and tree are also checked by the upstream build preparer.
+    require(gh('os-medusa/lawn-toolkit','git/commits/'+toolkit)['tree']['sha']==tree,'Launcher Toolkit tree mismatch')
+    lock=own('Cargo.lock')
+    packages=tomllib.loads(lock.decode())['package']
+    def one(name):
+        found=[x for x in packages if x['name']==name]
+        require(len(found)==1,'Invalid Launcher dependency identity: '+name)
+        return found[0]
+    for c in ('gpui-fast','gpui-fast-platform','gpui-fast-linux'):
+        v=one(c)
+        require(v['version']=='0.1.24' and v.get('source')=='registry+https://github.com/rust-lang/crates.io-index' and p.HEX.fullmatch(v.get('checksum','')),'Wrong Launcher GPUI dependency')
+    base=one('gpui-base')
+    require(base['version']=='1.1.0' and base.get('checksum')==BASE_SHA and not any(x['name']=='gpui-component' for x in packages),'Wrong Launcher Base dependency')
+    notices={k:digest(own(k)) for k in ('LICENSE','LICENSES/Medusa-MIT.txt','LICENSES/GPUI-Apache-2.0.txt','THIRD_PARTY_NOTICES.md')}
+    notices['lawn-toolkit/LICENSE']=digest(read('os-medusa/lawn-toolkit',toolkit,'LICENSE'))
+    for c in ('gpui-fast','gpui-fast-platform','gpui-fast-linux'):
+        notices[c+'/LICENSE']='5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4'
+    notices[p.GPUI_BASE_NOTICE]=p.GPUI_BASE_NOTICE_SHA
+    files={path:digest(own('data/'+path.removeprefix('usr/share/'))) for path in p.LAUNCHER_FILES}
+    version=next_version(old['version'],source) if old else '0.1.0.r1.'+source[:12]+'-1'
+    meta={'version':version,'source':source,'toolkit':toolkit,'workflow':'.github/workflows/build-packages.yml','job':'build',
+          'build_head':PLACEHOLDER,'artifact':'lawn-launcher-preview-x86_64','source_checks':proof,'integrated':True,
+          'native':{'cargo_lock_sha256':digest(lock),'files':files,'notices':notices}}
+    p.native_receipts(meta,'lawn-launcher')
+    return meta
+
+
 def settings_metadata(old, source, proof, read=source_file):
     import tomllib
     repo='os-medusa/lawn-settings'
@@ -169,6 +215,7 @@ def settings_metadata(old, source, proof, read=source_file):
         b=one('gpui-base')
         require(b['version']=='1.1.0' and b.get('checksum')==BASE_SHA, 'Unqualified Settings gpui-base')
         notices[p.GPUI_BASE_NOTICE]=p.GPUI_BASE_NOTICE_SHA
+    notices.update(selection_notice(packages,own,read))
     version=next_version(old['version'],source) if old else '0.1.0.r1.'+source[:12]+'-1'
     meta={'version':version,'source':source,'toolkit':toolkit,'framework':framework,
           'workflow':'.github/workflows/'+SHELL_FLOW,'job':'arch-preview (settings)',
@@ -242,6 +289,7 @@ def compositor_snapshot_payload(meta):
 
 def build_metadata(name, old, source, proof, read=source_file):
     if name=='lawn-settings': return settings_metadata(old,source,proof,read)
+    if name=='lawn-launcher': return launcher_metadata(old,source,proof,read)
     repo = 'os-medusa/' + name
     def own(path): return read(repo, source, path)
     meta = copy.deepcopy(old)
@@ -295,6 +343,7 @@ def build_metadata(name, old, source, proof, read=source_file):
             source_notice = digest(own(p.GPUI_BASE_SOURCE_NOTICE))
             require(source_notice == p.GPUI_BASE_NOTICE_SHA, 'Unqualified gpui-base source notice')
             notices[p.GPUI_BASE_SOURCE_NOTICE] = source_notice
+    if name=='lawn-dock': notices.update(selection_notice(packages,own,read))
     native['notices'] = notices
     native['artwork_manifest_sha256'] = notices['artwork/source-manifest.tsv']
     p.native_receipts(meta, name)
@@ -425,10 +474,11 @@ def plan_live(retry=False, single=False):
                 p.fetch('x86_64/'+file,repo/file)
             p.verify_base(base,db_sha,lambda f:p.fetch('x86_64/'+f,repo/f))
             if old is None:
-                require(name=='lawn-settings' and 'initial_settings_base' not in p.PLAN, 'Unexpected new package')
+                key='initial_'+name.removeprefix('lawn-')+'_base'
+                require(name in {'lawn-settings','lawn-launcher'} and key not in p.PLAN, 'Unexpected new package')
                 result=copy.deepcopy(p.PLAN)
                 result['lawn'][name]=new
-                result['initial_settings_base']=db_sha
+                result[key]=db_sha
                 PLAN_PATH.write_text(json.dumps(result,indent=2)+'\n')
                 emit(name,True)
                 return

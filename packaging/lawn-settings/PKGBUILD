@@ -11,7 +11,8 @@ makedepends=('git' 'rustup' 'pkgconf' 'python' 'clang' 'vulkan-headers')
 optdepends=('vulkan-driver: GPU rendering' 'networkmanager: network settings' 'bluez: Bluetooth settings'
             'pipewire: sound settings' 'upower: battery settings' 'power-profiles-daemon: power profiles'
             'accountsservice: account settings' 'fprintd: fingerprint information' 'packagekit: update check'
-            'adwaita-icon-theme: settings icons')
+            'cutefish-icon-theme: original Lawn appearance')
+optdepends+=('lawn-launcher: Classic and FullScreen providers')
 options=('!debug' '!lto')
 : "${MEDUSIUM_CI_DIR:=$(realpath ../../ci)}"
 _pins=$(python3 "$MEDUSIUM_CI_DIR/settings-pins.py" "$MEDUSIUM_CI_DIR/promotion-plan.json") || return 1
@@ -52,6 +53,10 @@ package() {
     install -Dm644 "$srcdir/lawn-toolkit/LICENSE" "$notices/lawn-toolkit/LICENSE"
     install -Dm644 "$srcdir/lawn-framework/LICENSE" "$notices/lawn-framework/LICENSE"
     install -Dm644 "$srcdir/lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt" "$notices/lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt"
+    if [[ -f "$srcdir/lawn-settings/LICENSES/Lawn-Launcher-BSD-3-Clause.txt" ]]; then
+        printf '%s  %s\n' 1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba "$srcdir/lawn-settings/LICENSES/Lawn-Launcher-BSD-3-Clause.txt" | sha256sum -c -
+        install -Dm644 "$srcdir/lawn-settings/LICENSES/Lawn-Launcher-BSD-3-Clause.txt" "$notices/LICENSES/Lawn-Launcher-BSD-3-Clause.txt"
+    fi
     local c
     for c in gpui-fast gpui-fast-platform gpui-fast-linux; do
         local licenses=("$CARGO_HOME"/registry/src/*/"$c-0.1.24"/LICENSE)

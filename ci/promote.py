@@ -63,7 +63,7 @@ def directory(name, catalog=None):
 def component_for(transition):
     # Legacy transition IDs remain unchanged. Every later ID includes the
     # explicitly numbered previous release, not an ambient source or path.
-    require(re.fullmatch(r"lawn-(?:panel|dock|compositor|settings)(?:-r[1-9][0-9]*)?", transition) is not None,
+    require(re.fullmatch(r"lawn-(?:panel|dock|compositor|settings|launcher)(?:-r[1-9][0-9]*)?", transition) is not None,
             "Unknown retirement generation")
     return transition.split("-r", 1)[0]
 
@@ -75,7 +75,7 @@ def upgrades():
               ("lawn-dock", "dock_upgrade"), ("lawn-compositor", "compositor_upgrade")) if key in PLAN}
     for transition, upgrade in PLAN.get("subsequent_upgrades", {}).items():
         component_for(transition)
-        match = re.fullmatch(r"lawn-(panel|dock|compositor|settings)-r([1-9][0-9]*)", transition)
+        match = re.fullmatch(r"lawn-(panel|dock|compositor|settings|launcher)-r([1-9][0-9]*)", transition)
         prefix = "0.1.1" if match is not None and match[1] == "compositor" else "0.1.0"
         require(match is not None and transition not in result
                 and upgrade["previous"]["version"].startswith(f"{prefix}.r{match[2]}."),
@@ -118,12 +118,17 @@ def upgrading_component(digest):
 
 
 def adding_component(digest):
-    base = PLAN.get("initial_settings_base")
-    if base is not None:
-        require(HEX.fullmatch(base) and "lawn-settings" in LAWN, "Invalid initial Settings base")
-        if digest == base:
-            require(upgrading_transition(digest) is None, "Cannot add and upgrade in one transition")
-            return "lawn-settings"
+    match = []
+    for name in ("lawn-settings", "lawn-launcher"):
+        base = PLAN.get("initial_" + name.removeprefix("lawn-") + "_base")
+        if base is not None:
+            require(HEX.fullmatch(base) and name in LAWN, "Invalid initial package base")
+            if digest == base:
+                match.append(name)
+    require(len(match) <= 1, "Cannot add more than one package in a transition")
+    if match:
+        require(upgrading_transition(digest) is None, "Cannot add and upgrade in one transition")
+        return match[0]
     return None
 
 def base_catalog(digest):
@@ -131,8 +136,9 @@ def base_catalog(digest):
     previous version. Older historical bases can never be replayed.
     """
     transition = upgrading_transition(digest)
-    if adding_component(digest):
-        return {k:v for k,v in PACKAGES.items() if k != "lawn-settings"}
+    adding = adding_component(digest)
+    if adding:
+        return {k:v for k,v in PACKAGES.items() if k != adding}
     return ({**PACKAGES, component_for(transition): upgrades()[transition]["previous"]}
             if transition else PACKAGES)
 
@@ -401,11 +407,25 @@ GPUI_BASE_NOTICE_SHA = "d1b0449e5478c574ba4f686c2656df7fe77d66821a61f8b6ed3378a5
 SETTINGS_NOTICES = frozenset({"LICENSE", "lawn-toolkit/LICENSE", "lawn-framework/LICENSE",
     "lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt", "gpui-fast/LICENSE", "gpui-fast-platform/LICENSE", "gpui-fast-linux/LICENSE"})
 SETTINGS_DESKTOP = "usr/share/applications/ru.medusium.lawn.Settings.desktop"
+LAUNCHER_SELECTION_NOTICE = "LICENSES/Lawn-Launcher-BSD-3-Clause.txt"
+LAUNCHER_SELECTION_NOTICE_SHA = "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba"
+LAUNCHER_NOTICES = frozenset({"LICENSE", "LICENSES/Medusa-MIT.txt", "LICENSES/GPUI-Apache-2.0.txt", "THIRD_PARTY_NOTICES.md", "lawn-toolkit/LICENSE", "gpui-fast/LICENSE", "gpui-fast-platform/LICENSE", "gpui-fast-linux/LICENSE"})
+LAUNCHER_EXECUTABLES = frozenset({"usr/bin/lawn-launcher-classic", "usr/bin/lawn-launcher-fullscreen"})
+LAUNCHER_FILES = frozenset({
+    "usr/share/applications/ru.medusium.lawn.Launcher.Classic.desktop",
+    "usr/share/applications/ru.medusium.lawn.Launcher.FullScreen.desktop",
+    "usr/share/dbus-1/services/ru.medusium.lawn.Launcher.Classic.service",
+    "usr/share/dbus-1/services/ru.medusium.lawn.Launcher.FullScreen.service",
+    "usr/share/dbus-1/interfaces/ru.medusium.lawn.Launcher1.xml",
+    "usr/share/icons/hicolor/scalable/apps/ru.medusium.lawn.Launcher.svg",
+})
 
 def native_policy(name):
     licenses = {"MIT", "BSD-3-Clause", "Apache-2.0"}
     if name == "lawn-settings":
         return PANEL_RUNTIME_DEPENDS, SETTINGS_NOTICES, licenses
+    if name == "lawn-launcher":
+        return DOCK_RUNTIME_DEPENDS, LAUNCHER_NOTICES, licenses
     if name == "lawn-panel":
         return PANEL_RUNTIME_DEPENDS, PANEL_NOTICES, licenses | {"CC-BY-SA-4.0"}
     if name == "lawn-dock":
@@ -416,6 +436,16 @@ def native_policy(name):
 def native_receipts(meta, name):
     _, notices, _ = native_policy(name)
     native = meta.get("native", {})
+    if name in {"lawn-dock", "lawn-settings"} and LAUNCHER_SELECTION_NOTICE in native.get("notices", {}):
+        require(native["notices"][LAUNCHER_SELECTION_NOTICE] == LAUNCHER_SELECTION_NOTICE_SHA, "Wrong Launcher selection notice")
+        notices = notices | {LAUNCHER_SELECTION_NOTICE}
+    if name == "lawn-launcher":
+        require(set(native) == {"cargo_lock_sha256", "files", "notices"} and HEX.fullmatch(native["cargo_lock_sha256"]), "Invalid Launcher receipt")
+        require(set(native["files"]) == LAUNCHER_FILES and all(HEX.fullmatch(x) for x in native["files"].values()), "Incorrect Launcher provider files")
+        require(native["notices"].get(GPUI_BASE_NOTICE) == GPUI_BASE_NOTICE_SHA, "Wrong Launcher gpui-base notice")
+        require(set(native["notices"]) == notices | {GPUI_BASE_NOTICE} and all(HEX.fullmatch(x) for x in native["notices"].values()), "Incomplete Launcher notices")
+        return {"usr/share/lawn-launcher/native-deps.tsv": (f"cargo-lock-sha256\t{native['cargo_lock_sha256']}\n").encode(),
+                "usr/share/lawn-launcher/source-revisions.tsv": (f"lawn-launcher\t{meta['source']}\nlawn-toolkit\t{meta['toolkit']}\n").encode()}
     if name == "lawn-settings":
         require(set(native) == {"cargo_lock_sha256", "desktop_sha256", "notices"} and
                 all(HEX.fullmatch(native[k]) for k in ("cargo_lock_sha256", "desktop_sha256")), "Invalid Settings receipt")
@@ -455,6 +485,10 @@ def native_payload_files(name, meta=None):
         notices = notices | {GPUI_BASE_NOTICE}
     if meta is not None and GPUI_BASE_SOURCE_NOTICE in meta["native"]["notices"]:
         notices = notices | {GPUI_BASE_SOURCE_NOTICE}
+    if meta is not None and LAUNCHER_SELECTION_NOTICE in meta["native"]["notices"]:
+        notices = notices | {LAUNCHER_SELECTION_NOTICE}
+    if name == "lawn-launcher":
+        return {".PKGINFO", ".BUILDINFO", ".MTREE", "usr/share/lawn-launcher/native-deps.tsv", "usr/share/lawn-launcher/source-revisions.tsv"} | LAUNCHER_EXECUTABLES | LAUNCHER_FILES | {f"usr/share/licenses/{name}/" + n for n in notices}
     if name == "lawn-settings":
         return {".PKGINFO", ".BUILDINFO", ".MTREE", "usr/bin/lawn-settings", SETTINGS_DESKTOP,
                 "usr/share/lawn-settings/native-deps.tsv", "usr/share/lawn-settings/source-revisions.tsv"} | {f"usr/share/licenses/{name}/" + n for n in notices}
@@ -494,7 +528,7 @@ def verify_native_shell(path, info, meta, component):
         require(not re.search(rf"^{key} =", info, re.M), f"Unexpected {component} {key} metadata")
     receipts = native_receipts(meta, component)
     regular = native_payload_files(component, meta)
-    executable = f"usr/bin/{component}"
+    executables = LAUNCHER_EXECUTABLES if component == "lawn-launcher" else {f"usr/bin/{component}"}
     notice_prefix = f"usr/share/licenses/{component}/"
     directories = {str(parent) for file in regular for parent in Path(file).parents if str(parent) != "."}
     seen, files, total = set(), set(), 0
@@ -512,16 +546,18 @@ def verify_native_shell(path, info, meta, component):
                     continue
                 require(member.type in (tarfile.REGTYPE, tarfile.AREGTYPE) and name in regular,
                         f"Unexpected {component} file or non-regular payload entry: {name}")
-                require(member.mode == (0o755 if name == executable else 0o644), f"Unexpected {component} file mode")
+                require(member.mode == (0o755 if name in executables else 0o644), f"Unexpected {component} file mode")
                 total += member.size
                 require(member.size > 0 and total < 256 * 1024**2, f"Empty or excessive {component} payload")
                 files.add(name)
-                if name == executable:
+                if name in executables:
                     verify_native_elf(archive.extractfile(member).read(64), member.size, component)
                 elif name in receipts:
                     expected = receipts[name]
                     require(member.size == len(expected) and archive.extractfile(member).read() == expected,
                             f"{component} compiled source/native receipt mismatch")
+                elif component == "lawn-launcher" and name in LAUNCHER_FILES:
+                    require(member.size < 1024**2 and hashlib.sha256(archive.extractfile(member).read()).hexdigest() == meta["native"]["files"][name], "Altered Launcher provider file")
                 elif component == "lawn-settings" and name == SETTINGS_DESKTOP:
                     require(member.size < 65536 and hashlib.sha256(archive.extractfile(member).read()).hexdigest() == meta["native"]["desktop_sha256"], "Altered Settings desktop entry")
                 elif name.startswith(notice_prefix):
@@ -769,7 +805,7 @@ def verify_repo_packages(repo, db, verifier, catalog=None):
 
 def archive_names(meta):
     integrated = {"build-head.txt"} if meta.get("integrated") else set()
-    if "framework" in meta:
+    if "framework" in meta or "native" in meta:
         return {"SRCINFO", "SHA256SUMS", "source-revisions.tsv", "shared-libraries.txt",
                 "QUALIFICATION.txt", "build-packages.txt"} | integrated
     return ({"SRCINFO", "SHA256SUMS", "lawn-compositor-source.txt", "lawn-toolkit-source.txt",
@@ -867,7 +903,7 @@ def verify_base(base, digest, obtain=None):
     verifier = Verifier(base / "medusium-key.asc")
     try:
         db, files = db_pair(repo, verifier, catalog)
-        if upgrades() or PLAN.get("initial_settings_base"):
+        if upgrades() or PLAN.get("initial_settings_base") or PLAN.get("initial_launcher_base"):
             require(set(db) == set(catalog), "An upgrade must retain the complete signed feed")
         if obtain:
             for name in db:
@@ -973,8 +1009,10 @@ def validate_artifact(folder, name, info, current_head=None):
     require(sums in ([f"{digest}  ./{pkg.name}"], [f"{digest}  {pkg.name}"]), "Artifact checksum mismatch")
     verify_package(pkg, name)
     require("UNSIGNED" in (folder / "QUALIFICATION.txt").read_text(), "Missing preview qualification")
-    if "framework" in meta:
-        tsv = f"{name}\t{meta['source']}\nlawn-toolkit\t{meta['toolkit']}\nlawn-framework\t{meta['framework']}\n"
+    if "framework" in meta or "native" in meta:
+        tsv = f"{name}\t{meta['source']}\nlawn-toolkit\t{meta['toolkit']}\n"
+        if "framework" in meta:
+            tsv += f"lawn-framework\t{meta['framework']}\n"
         exact_text(folder / "source-revisions.tsv", tsv)
         content = command("tar", "--zstd", "-xOf", str(pkg), f"usr/share/{name}/source-revisions.tsv")
         require(content == tsv, "Package embedded source pin mismatch")
@@ -1112,7 +1150,7 @@ def prepared(root):
         require(not overlap, "Unsafe package replacement or replay")
         adding = adding_component(selection["base_db_sha256"])
         if adding:
-            require(set(new) == {adding}, "Only the exact initial Settings addition is admitted")
+            require(set(new) == {adding}, "Only the exact initial package addition is admitted")
     require({p.name for p in (root / "incoming").iterdir()} == set(new), "Unexpected candidate set")
     for name, info in new.items():
         fields = ("run_id", "job_id", "artifact_id", "build_head", "artifact", "artifact_digest")
@@ -1219,7 +1257,7 @@ def main():
     parser.add_argument("--integrated-component",default="")
     parser.add_argument("--integrated-artifact-id",default="")
     parser.add_argument("--integrated-artifact-digest",default="")
-    for name in set(LAWN) | {"lawn-settings"}:
+    for name in set(LAWN) | {"lawn-settings", "lawn-launcher"}:
         parser.add_argument("--" + name.removeprefix("lawn-") + "-run-id", default="")
     args = parser.parse_args()
     if args.command == "prepare":

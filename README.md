@@ -7,6 +7,7 @@
 | `bundle-portal` | [fakelog/Bundle](https://github.com/fakelog/Bundle) |
 | `lawn-compositor` | [os-medusa/lawn-compositor](https://github.com/os-medusa/lawn-compositor) |
 | `lawn-dock` | [os-medusa/lawn-dock](https://github.com/os-medusa/lawn-dock) |
+| `lawn-launcher` | [os-medusa/lawn-launcher](https://github.com/os-medusa/lawn-launcher) |
 | `lawn-panel` | [os-medusa/lawn-panel](https://github.com/os-medusa/lawn-panel) |
 | `lawn-settings` | [os-medusa/lawn-settings](https://github.com/os-medusa/lawn-settings) |
 
@@ -30,7 +31,7 @@ curl -fsSL https://repo-medusa.github.io/medusium/install.sh | sudo bash
 
 ```bash
 sudo pacman -Syu
-sudo pacman -S lawn-compositor lawn-dock lawn-panel lawn-settings
+sudo pacman -S lawn-compositor lawn-dock lawn-panel lawn-settings lawn-launcher
 ```
 
 Пакеты Lawn остаются в разработке; наличие в репозитории не обещает полную аппаратную совместимость. Обычный сеанс Lawn использует GLES; Vulkan доступен отдельным экспериментальным сеансом.

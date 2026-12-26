@@ -28,7 +28,7 @@ depends=('glibc' 'libgcc' 'wayland' 'libxkbcommon' 'libxkbcommon-x11' 'libxcb' '
 makedepends=('git' 'rustup' 'pkgconf' 'python' 'clang' 'gettext' 'vulkan-headers' 'patch' 'curl')
 optdepends=('vulkan-driver: accelerated GPU rendering or software Vulkan driver'
             'lawn-compositor: optional Lawn native session; exact client integration remains unqualified')
-optdepends+=('bundle-portal: Bundle host opener via installed MIME association')
+optdepends+=('bundle-portal: Bundle host opener via installed MIME association' 'lawn-launcher: Classic and FullScreen providers')
 options=('!debug' '!lto')
 source=("$pkgname::git+https://github.com/os-medusa/$pkgname.git#commit=$_commit"
         "lawn-toolkit::git+https://github.com/os-medusa/lawn-toolkit.git#commit=$_toolkit"

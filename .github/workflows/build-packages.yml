@@ -73,6 +73,7 @@ jobs:
             lawn-compositor) script=build-lawn-preview.sh; args=() ;;
             lawn-dock|lawn-panel) script=build-lawn-shell.sh; args=("${COMPONENT#lawn-}") ;;
             lawn-settings) script=build-lawn-settings.sh; args=() ;;
+            lawn-launcher) script=build-lawn-launcher.sh; args=() ;;
             *) exit 2 ;;
           esac
           docker run --rm -v "$PWD/packaging:/src/packaging:ro" -v "$PWD/ci:/src/ci:ro" \
