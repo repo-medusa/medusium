@@ -60,11 +60,17 @@ class TestSync(unittest.TestCase):
         def read(repo,sha,path):
             seen.append((repo,sha,path))
             if path=='scripts/prepare-deps.sh':return f'toolkit={"d"*40}\nframework={"e"*40}\n'.encode()
+            if path==p.GPUI_BASE_SOURCE_NOTICE:return b'official-notice-fixture'
             if path=='Cargo.lock':return f'[[package]]\nname="gpui-base"\nversion="1.1.0"\nchecksum="{s.BASE_SHA}"\n'.encode()
             return (repo+' '+sha+' '+path).encode()
-        meta=s.build_metadata('lawn-dock',old,GOOD,{'source':GOOD},read)
+        with patch.object(p,'GPUI_BASE_NOTICE_SHA',s.digest(b'official-notice-fixture')):
+            meta=s.build_metadata('lawn-dock',old,GOOD,{'source':GOOD},read)
+            self.assertEqual(meta['native']['notices'][p.GPUI_BASE_SOURCE_NOTICE],p.GPUI_BASE_NOTICE_SHA)
+            self.assertEqual(meta['native']['notices'][p.GPUI_BASE_NOTICE],p.GPUI_BASE_NOTICE_SHA)
+            self.assertIn('usr/share/licenses/lawn-dock/'+p.GPUI_BASE_SOURCE_NOTICE,p.native_payload_files('lawn-dock',meta))
+            invalid=copy.deepcopy(meta); invalid['native']['notices'][p.GPUI_BASE_SOURCE_NOTICE]='0'*64
+            with self.assertRaises(RuntimeError):p.native_receipts(invalid,'lawn-dock')
         self.assertEqual(meta['toolkit'],'d'*40);self.assertEqual(meta['framework'],'e'*40)
-        self.assertEqual(meta['native']['notices'][p.GPUI_BASE_NOTICE],p.GPUI_BASE_NOTICE_SHA)
         self.assertIn(('os-medusa/lawn-toolkit','d'*40,'LICENSE'),seen)
         self.assertIn(('os-medusa/lawn-framework','e'*40,'LICENSES/Chromium-BSD-3-Clause.txt'),seen)
         self.assertIn('usr/share/licenses/lawn-dock/gpui-base/LICENSE-APACHE',p.native_payload_files('lawn-dock',meta))

@@ -178,6 +178,11 @@ def build_metadata(name, old, source, proof, read=source_file):
         else: raise RuntimeError('Unreviewed notice path: ' + key)
     if base:
         notices[p.GPUI_BASE_NOTICE] = p.GPUI_BASE_NOTICE_SHA
+        if kind == 'dock':
+            # Dock packages all source-owned LICENSES/*.txt notices as well.
+            source_notice = digest(own(p.GPUI_BASE_SOURCE_NOTICE))
+            require(source_notice == p.GPUI_BASE_NOTICE_SHA, 'Unqualified gpui-base source notice')
+            notices[p.GPUI_BASE_SOURCE_NOTICE] = source_notice
     native['notices'] = notices
     native['artwork_manifest_sha256'] = notices['artwork/source-manifest.tsv']
     p.native_receipts(meta, name)

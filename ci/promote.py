@@ -359,6 +359,7 @@ DOCK_NOTICES = frozenset({"lawn-dock/LICENSE", "lawn-toolkit/LICENSE", "lawn-fra
 
 
 GPUI_BASE_NOTICE = "gpui-base/LICENSE-APACHE"
+GPUI_BASE_SOURCE_NOTICE = "LICENSES/GPUI-Base-Apache-2.0.txt"
 GPUI_BASE_NOTICE_SHA = "d1b0449e5478c574ba4f686c2656df7fe77d66821a61f8b6ed3378a58ed9a811"
 
 def native_policy(name):
@@ -381,6 +382,11 @@ def native_receipts(meta, name):
     if GPUI_BASE_NOTICE in native["notices"]:
         require(native["notices"][GPUI_BASE_NOTICE] == GPUI_BASE_NOTICE_SHA, "Wrong gpui-base notice")
         notices = notices | {GPUI_BASE_NOTICE}
+    if GPUI_BASE_SOURCE_NOTICE in native["notices"]:
+        require(name == "lawn-dock" and GPUI_BASE_NOTICE in native["notices"] and
+                native["notices"][GPUI_BASE_SOURCE_NOTICE] == GPUI_BASE_NOTICE_SHA,
+                "Wrong source-owned gpui-base notice")
+        notices = notices | {GPUI_BASE_SOURCE_NOTICE}
     require(set(native["notices"]) == notices and all(HEX.fullmatch(v) for v in native["notices"].values())
             and native["notices"]["artwork/source-manifest.tsv"] == native["artwork_manifest_sha256"],
             f"Incomplete or inconsistent pinned {name} notice metadata")
@@ -396,6 +402,8 @@ def native_payload_files(name, meta=None):
     _, notices, _ = native_policy(name)
     if meta is not None and GPUI_BASE_NOTICE in meta["native"]["notices"]:
         notices = notices | {GPUI_BASE_NOTICE}
+    if meta is not None and GPUI_BASE_SOURCE_NOTICE in meta["native"]["notices"]:
+        notices = notices | {GPUI_BASE_SOURCE_NOTICE}
     catalogs = {f"usr/share/{name}/locale/{lang}/LC_MESSAGES/cutefish-{domain}.mo"
                 for lang in PANEL_LOCALES for domain in ("toolkit", "framework")}
     return ({".PKGINFO", ".BUILDINFO", ".MTREE", f"usr/bin/{name}", f"usr/share/{name}/native-deps.tsv",
@@ -449,7 +457,7 @@ def verify_native_shell(path, info, meta, component):
                     require(name in directories and member.mode == 0o755, f"Unexpected {component} directory or mode")
                     continue
                 require(member.type in (tarfile.REGTYPE, tarfile.AREGTYPE) and name in regular,
-                        f"Unexpected {component} file or non-regular payload entry")
+                        f"Unexpected {component} file or non-regular payload entry: {name}")
                 require(member.mode == (0o755 if name == executable else 0o644), f"Unexpected {component} file mode")
                 total += member.size
                 require(member.size > 0 and total < 256 * 1024**2, f"Empty or excessive {component} payload")
