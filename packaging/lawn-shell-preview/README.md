@@ -33,8 +33,13 @@ Panel retains its exact upstream artwork manifest. Both ship `native-deps.tsv`
 with official archive, patch, Cargo.lock and artwork-manifest receipts. The
 publisher verifies the complete envelope against the reviewed source pin.
 
-Panel uses `0.1.0.r23.<source-short-SHA>-1`, strictly above the signed r22;
-Dock remains `0.1.0.r3.<source-short-SHA>-1`. Each explicit sequence advances
+Panel uses `0.1.0.r24.<source-short-SHA>-1`, strictly above signed r23;
+Dock uses `0.1.0.r4.<source-short-SHA>-1`, strictly above signed r3.
+Both are built from the exact qualified gpui-base consumer commits and the
+same Toolkit source pin `2fb00135b617438773b1311426ea1bd83b1b1967`.
+The locked `gpui-base` 1.1.0 archive and original Apache license are verified
+and the license is retained in both packages. The experimental patched GPUI
+and Base prototypes are not used. Each explicit sequence advances
 from its own previously signed version. The CLI version remains 0.1.0; raw Git hash order must not
 control package ordering. Arch vercmp independently checks strict increase.
 

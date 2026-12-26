@@ -3,8 +3,8 @@
 set -euo pipefail
 [[ $# == 1 && $(id -u) == 0 && -d /out && -z $(find /out -mindepth 1 -print -quit) ]]
 case "$1" in
-    dock) component=dock; commit=2a082678102e362129eae953de56c5a3d253c9f4; version="0.1.0.r3.${commit:0:12}-1"; legacy='0.1.0.r02e948b03f2c-1'; app_id=ru.medusium.lawn.Dock ;;
-    panel) component=panel; commit=f88f307fd1ea2799f368b933fccc700be277fa67; version="0.1.0.r23.${commit:0:12}-1"; legacy='0.1.0.r22.10c91d301d2b-1'; app_id=ru.medusium.lawn.Panel ;;
+    dock) component=dock; commit=9ad5046a25b1497020cee488e99a1e95c0708b96; version="0.1.0.r4.${commit:0:12}-1"; legacy='0.1.0.r3.2a082678102e-1'; app_id=ru.medusium.lawn.Dock ;;
+    panel) component=panel; commit=c1fa7e939d9368f0100e77785ba6126ceb2f8881; version="0.1.0.r24.${commit:0:12}-1"; legacy='0.1.0.r23.f88f307fd1ea-1'; app_id=ru.medusium.lawn.Panel ;;
     *) exit 2 ;;
 esac
 name="lawn-$component"
@@ -62,10 +62,11 @@ for key in gpui-patch-sha256 cargo-lock-sha256 artwork-manifest-sha256; do
     grep -Eq "^${key}"$'\t''[0-9a-f]{64}$' "$receipts"
 done
 notices="/unpacked/usr/share/licenses/$name"
-for notice in lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt artwork/source-manifest.tsv gpui-fast-linux/LICENSE; do
+for notice in lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt artwork/source-manifest.tsv gpui-fast-linux/LICENSE gpui-base/LICENSE-APACHE; do
     test -s "$notices/$notice"
 done
 [[ $(sha256sum "$notices/artwork/source-manifest.tsv" | cut -d ' ' -f1) == $(awk -F'\t' '$1=="artwork-manifest-sha256" {print $2}' "$receipts") ]]
+printf '%s  %s\n' d1b0449e5478c574ba4f686c2656df7fe77d66821a61f8b6ed3378a58ed9a811 "$notices/gpui-base/LICENSE-APACHE" | sha256sum -c -
 grep -qx 'license = Apache-2.0' /unpacked/.PKGINFO
 if [[ $component == panel ]]; then
     for notice in LICENSES/Cutefish-BSD-3-Clause.txt artwork/NOTICE.md artwork/LICENSE.cutefish artwork/LICENSE.paper-CC-BY-SA-4.0; do
