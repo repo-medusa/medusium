@@ -3,6 +3,15 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      build_runner:
+        description: 'Package build runner (Avrea uses monthly compute credits)'
+        required: true
+        default: github
+        type: choice
+        options:
+          - github
+          - avrea
   schedule:
     - cron: '*/20 * * * *'
 
@@ -45,8 +54,10 @@ jobs:
   build:
     needs: prepare
     if: needs.prepare.outputs.revision != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 350
+    # Use paid/credited third-party compute only on an explicit manual choice.
+    # Leave source pin updates, signing and Pages on GitHub-hosted runners.
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.build_runner == 'avrea' && 'avrea-ubuntu-24.04-8-vcpu' || 'ubuntu-latest' }}
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.build_runner == 'avrea' && 115 || 350 }}
     permissions:
       contents: read
     steps:
