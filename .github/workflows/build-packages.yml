@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       build_runner:
-        description: 'Package build runner (Avrea uses monthly compute credits)'
+        description: 'Workflow runner (Avrea uses monthly compute credits)'
         required: true
         default: github
         type: choice
@@ -23,7 +23,8 @@ concurrency:
 jobs:
   prepare:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.build_runner == 'avrea' && 'avrea-ubuntu-24.04-8-vcpu' || 'ubuntu-latest' }}
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.build_runner == 'avrea' && 115 || 360 }}
     permissions:
       contents: write
     outputs:
@@ -54,8 +55,7 @@ jobs:
   build:
     needs: prepare
     if: needs.prepare.outputs.revision != ''
-    # Use paid/credited third-party compute only on an explicit manual choice.
-    # Leave source pin updates, signing and Pages on GitHub-hosted runners.
+    # Use third-party compute only on an explicit manual choice.
     runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.build_runner == 'avrea' && 'avrea-ubuntu-24.04-8-vcpu' || 'ubuntu-latest' }}
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.build_runner == 'avrea' && 115 || 350 }}
     permissions:
@@ -75,7 +75,8 @@ jobs:
   sign:
     needs: [prepare, build]
     environment: signing
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.build_runner == 'avrea' && 'avrea-ubuntu-24.04-8-vcpu' || 'ubuntu-latest' }}
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.build_runner == 'avrea' && 115 || 360 }}
     permissions:
       contents: read
     steps:
@@ -98,7 +99,8 @@ jobs:
 
   deploy:
     needs: sign
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.build_runner == 'avrea' && 'avrea-ubuntu-24.04-8-vcpu' || 'ubuntu-latest' }}
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.build_runner == 'avrea' && 115 || 360 }}
     environment:
       name: github-pages
       url: ${{ steps.pages.outputs.page_url }}
