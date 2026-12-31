@@ -57,9 +57,7 @@ prepare() {
     [[ $(git -C "$srcdir/lawn-toolkit" rev-parse HEAD) == "$_toolkit" ]]
     [[ $(git -C "$srcdir/lawn-framework" rev-parse HEAD) == "$_framework" ]]
     cd "$srcdir/$pkgname"
-    mkdir -p deps
-    ln -s "$srcdir/lawn-toolkit" deps/lawn-toolkit
-    ln -s "$srcdir/lawn-framework" deps/lawn-framework
+    bash "$MEDUSIUM_CI_DIR/stage-lawn-shell-deps.sh" "$srcdir" "$_toolkit" "$_framework"
     # Source-owned preparation validates exact pins and makes only its
     # sanctioned, ignored Framework workspace dependency substitution.
     # The reviewed sources invoke this script explicitly with bash; Dock
