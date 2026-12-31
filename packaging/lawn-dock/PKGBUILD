@@ -65,7 +65,8 @@ prepare() {
     # makepkg has already verified the official archive hash. The source
     # preparation independently checks it and applies only its pinned patch.
     export GPUI_FAST_LINUX_ARCHIVE="$srcdir/$_gpui_archive"
-    bash scripts/prepare-deps.sh
+    LAWN_DOCK_TOOLKIT_REV="$_toolkit" bash scripts/prepare-deps.sh
+    [[ $(git -C deps/lawn-toolkit rev-parse HEAD) == "$_toolkit" ]]
     _rust_environment
     rustup toolchain install "$_rust" --profile minimal --component rustfmt --no-self-update
     cargo +"$_rust" fetch --locked

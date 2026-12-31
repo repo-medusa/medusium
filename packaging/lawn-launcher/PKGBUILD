@@ -34,7 +34,8 @@ prepare() {
         git clone --quiet --no-hardlinks "$srcdir/lawn-toolkit" deps/lawn-toolkit
     fi
     git -C deps/lawn-toolkit checkout --quiet --detach "$_toolkit"
-    bash scripts/prepare-deps.sh
+    LAWN_TOOLKIT_REV="$_toolkit" bash scripts/prepare-deps.sh
+    [[ $(git -C deps/lawn-toolkit rev-parse HEAD) == "$_toolkit" ]]
     _env
     rustup toolchain install "$_rust" --profile minimal --no-self-update
     cargo +"$_rust" fetch --locked

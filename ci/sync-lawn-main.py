@@ -141,6 +141,53 @@ def get_one(pattern, data, label):
     return found[0]
 
 
+TOOLKIT_REPO = 'os-medusa/lawn-toolkit'
+
+
+def toolkit_from_prepare(prep, legacy_pin):
+    """Resolve the branch once; makepkg receives only the selected commit."""
+    markers = re.findall(r'^toolkit_ref=(.*)$', prep.decode(), re.M)
+    if markers:
+        require(markers == ['refs/heads/main'], 'Unexpected Toolkit source branch')
+        return main_sha(TOOLKIT_REPO)
+    return get_one(legacy_pin, prep, 'Toolkit')
+
+
+def git_dependency_revision(dep, packages, name, repo):
+    """Support explicit main plus Cargo.lock, and historical rev pins.
+
+    A branch declaration alone is not a build receipt. The exact immutable
+    Cargo source must agree with the manifest and be reachable from main.
+    """
+    url = dep.get('git')
+    allowed = {f'https://github.com/{repo}', f'https://github.com/{repo}.git'}
+    require(url in allowed, f'Unexpected {name} repository')
+    found = [x for x in packages if x['name'] == name]
+    require(len(found) == 1, f'Ambiguous {name} lock identity')
+    locked = found[0].get('source', '')
+    if 'branch' in dep:
+        require(dep['branch'] == 'main' and 'rev' not in dep and 'tag' not in dep,
+                f'Unexpected {name} branch')
+        match = re.fullmatch(r'git\+' + re.escape(url) + r'\?branch=main#([0-9a-f]{40})', locked)
+        require(match is not None, f'{name} branch/lock mismatch')
+        sha = match[1]
+        head = main_sha(repo)
+        if sha != head:
+            relation = gh(repo, f'compare/{sha}...{head}?per_page=1')
+            require(relation.get('status') == 'ahead' and relation.get('behind_by') == 0,
+                    f'{name} locked commit is not on main')
+    else:
+        sha = dep.get('rev', '')
+        require(REV.fullmatch(sha) and 'tag' not in dep and locked == f'git+{url}?rev={sha}#{sha}',
+                f'{name} revision/lock mismatch')
+    # Workspace packages from the same repository must share a source identity.
+    for item in packages:
+        source = item.get('source', '')
+        if any(source.startswith(f'git+{candidate}?') for candidate in allowed):
+            require(source == locked, f'Multiple locked revisions of {repo}')
+    return sha
+
+
 def selection_notice(packages, own, read):
     selected = [package for package in packages if package['name'] == 'lawn-launcher-selection']
     if not selected:
@@ -158,10 +205,11 @@ def launcher_metadata(old, source, proof, read=source_file):
     repo='os-medusa/lawn-launcher'
     own=lambda path:read(repo,source,path)
     prep=own('scripts/prepare-deps.sh')
-    toolkit=get_one(r'^revision=([0-9a-f]{40})$',prep,'Launcher Toolkit')
-    tree=get_one(r'^tree=([0-9a-f]{40})$',prep,'Launcher Toolkit tree')
-    # Source revision and tree are also checked by the upstream build preparer.
-    require(gh('os-medusa/lawn-toolkit','git/commits/'+toolkit)['tree']['sha']==tree,'Launcher Toolkit tree mismatch')
+    toolkit=toolkit_from_prepare(prep, r'^revision=([0-9a-f]{40})$')
+    tree=gh(TOOLKIT_REPO,'git/commits/'+toolkit)['tree']['sha']
+    require(REV.fullmatch(tree),'Malformed Launcher Toolkit tree')
+    if not re.search(r'^toolkit_ref=',prep.decode(),re.M):
+        require(tree==get_one(r'^tree=([0-9a-f]{40})$',prep,'Launcher Toolkit tree'),'Launcher Toolkit tree mismatch')
     lock=own('Cargo.lock')
     packages=tomllib.loads(lock.decode())['package']
     def one(name):
@@ -193,16 +241,14 @@ def settings_metadata(old, source, proof, read=source_file):
     own=lambda path:read(repo,source,path)
     manifest=tomllib.loads(own('Cargo.toml').decode())
     deps=manifest['dependencies']
-    toolkit, framework=deps['lawn-toolkit']['rev'],deps['lawn-clients']['rev']
-    require(REV.fullmatch(toolkit) and REV.fullmatch(framework), 'Invalid Settings dependency revisions')
     lock=own('Cargo.lock')
     packages=tomllib.loads(lock.decode())['package']
     def one(name):
         found=[x for x in packages if x['name']==name]
         require(len(found)==1,'Invalid Settings dependency identity: '+name)
         return found[0]
-    for name, reponame, revision in [('lawn-toolkit','lawn-toolkit',toolkit),('lawn-clients','lawn-framework',framework)]:
-        require(one(name).get('source')==f'git+https://github.com/os-medusa/{reponame}?rev={revision}#{revision}', 'Settings lock/source mismatch')
+    toolkit=git_dependency_revision(deps['lawn-toolkit'],packages,'lawn-toolkit',TOOLKIT_REPO)
+    framework=git_dependency_revision(deps['lawn-clients'],packages,'lawn-clients','os-medusa/lawn-framework')
     for name in ('gpui-fast','gpui-fast-platform','gpui-fast-linux'):
         package=one(name)
         require(package['version']=='0.1.24' and package.get('source')=='registry+https://github.com/rust-lang/crates.io-index' and p.HEX.fullmatch(package.get('checksum','')), 'Unqualified Settings GPUI identity')
@@ -321,7 +367,8 @@ def build_metadata(name, old, source, proof, read=source_file):
             require(p.compositor_license_profile(old) != p.COMPOSITOR_GPL_PROFILE,
                     'Compositor license downgrade requires explicit policy change')
             meta.pop('license_profile', None)
-        meta['toolkit'] = get_one(r'lawn-toolkit\s*=\s*\{[^\n]*rev\s*=\s*"([0-9a-f]{40})"', own('Cargo.toml'), 'Toolkit')
+        lock = tomllib.loads(own('Cargo.lock').decode())['package']
+        meta['toolkit'] = git_dependency_revision(manifest['dependencies']['lawn-toolkit'],lock,'lawn-toolkit',TOOLKIT_REPO)
         # Source-only revisions can update all exact source file hashes. A new
         # feature graph / installed layout / fixed payload must still satisfy
         # the existing independently qualified package contract; changes to
@@ -334,7 +381,7 @@ def build_metadata(name, old, source, proof, read=source_file):
         p.compositor_receipt(meta)
         return meta
     prep = own('scripts/prepare-deps.sh')
-    meta['toolkit'] = get_one(r'^toolkit=([0-9a-f]{40})$', prep, 'Toolkit')
+    meta['toolkit'] = toolkit_from_prepare(prep, r'^toolkit=([0-9a-f]{40})$')
     meta['framework'] = get_one(r'^framework=([0-9a-f]{40})$', prep, 'Framework')
     kind = name.removeprefix('lawn-')
     native = meta['native']

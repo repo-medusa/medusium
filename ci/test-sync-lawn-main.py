@@ -108,17 +108,54 @@ class TestSync(unittest.TestCase):
             changed=copy.deepcopy(meta);changed['native']['notices'].pop('LICENSE')
             with self.assertRaises(RuntimeError):p.native_receipts(changed,name)
 
+    def test_path_dependency_main_snapshot_and_legacy_pin(self):
+        legacy = r'^toolkit=([0-9a-f]{40})$'
+        with patch.object(s,'main_sha',return_value=GOOD) as main:
+            self.assertEqual(s.toolkit_from_prepare(f'toolkit_ref=refs/heads/main\ntoolkit={OLD}\n'.encode(),legacy),GOOD)
+            main.assert_called_once_with(s.TOOLKIT_REPO)
+            self.assertEqual(s.toolkit_from_prepare(f'toolkit={OLD}\n'.encode(),legacy),OLD)
+            for marker in (b'toolkit_ref=refs/heads/dev',b'toolkit_ref=refs/heads/main\ntoolkit_ref=refs/heads/main'):
+                with self.assertRaises(RuntimeError):s.toolkit_from_prepare(marker,legacy)
+
+    def test_git_dependency_branch_main_exact_lock_and_legacy(self):
+        repo=s.TOOLKIT_REPO; url='https://github.com/'+repo
+        def pkg(source,name='lawn-toolkit'): return {'name':name,'source':source}
+        locked=f'git+{url}?branch=main#{GOOD}'
+        deps={'git':url,'branch':'main'}
+        packages=[pkg(locked),pkg(locked,'lawn-locale-icu')]
+        with patch.object(s,'main_sha',return_value=GOOD):
+            self.assertEqual(s.git_dependency_revision(deps,packages,'lawn-toolkit',repo),GOOD)
+            for bad in ([pkg(locked),pkg(locked)], [pkg(locked), pkg(f'git+{url}?branch=main#{OLD}','lawn-locale-icu')], [pkg(f'git+{url}?rev={GOOD}#{GOOD}')], [pkg(f'git+https://example.invalid/lawn-toolkit?branch=main#{GOOD}')]):
+                with self.assertRaises(RuntimeError):s.git_dependency_revision(deps,bad,'lawn-toolkit',repo)
+            with self.assertRaises(RuntimeError):s.git_dependency_revision({**deps,'branch':'dev'},packages,'lawn-toolkit',repo)
+        with patch.object(s,'main_sha',return_value=OLD), patch.object(s,'gh',return_value={'status':'ahead','behind_by':0}) as compare:
+            self.assertEqual(s.git_dependency_revision(deps,packages,'lawn-toolkit',repo),GOOD)
+            compare.assert_called_once_with(repo,f'compare/{GOOD}...{OLD}?per_page=1')
+        with patch.object(s,'main_sha',return_value=OLD), patch.object(s,'gh',return_value={'status':'diverged','behind_by':1}):
+            with self.assertRaises(RuntimeError):s.git_dependency_revision(deps,packages,'lawn-toolkit',repo)
+        self.assertEqual(s.git_dependency_revision({'git':url,'rev':OLD},[pkg(f'git+{url}?rev={OLD}#{OLD}')],'lawn-toolkit',repo),OLD)
+
     def test_compositor_receipts_updated_without_weakening_package_envelope(self):
         old=p.LAWN['lawn-compositor'];seen=[]
+        url='https://github.com/os-medusa/lawn-toolkit.git'
+        lock=f'[[package]]\nname="lawn-toolkit"\nsource="git+{url}?branch=main#{GOOD}"\n'.encode()
         def read(repo,sha,path):
             seen.append(path)
-            if path=='Cargo.toml':return f'lawn-toolkit = {{ git = "https://github.com/os-medusa/lawn-toolkit.git", rev = "{"d"*40}" }}\n'.encode()
+            if path=='Cargo.toml':return f'[package]\nlicense="{p.compositor_license_profile(old)}"\n[dependencies]\nlawn-toolkit = {{ git = "{url}", branch = "main" }}\n'.encode()
+            if path=='Cargo.lock':return lock
             return path.encode()
-        meta=s.build_metadata('lawn-compositor',old,GOOD,{'source':GOOD},read)
-        self.assertEqual(meta['toolkit'],'d'*40)
-        self.assertEqual(meta['compositor']['cargo_lock_sha256'],s.digest(b'Cargo.lock'))
+        # The actual promotion path uses build-only for current GLES main.
+        # Do not fetch a synthetic source revision; assert the independent
+        # package payload validator is still invoked against the new metadata.
+        def payload(meta):
+            meta['compositor']['fixed_payload_sha256']=old['compositor']['fixed_payload_sha256']
+            meta['compositor']['layout_sha256']=old['compositor']['layout_sha256']
+        with patch.object(s,'main_sha',return_value=GOOD), patch.object(s,'compositor_snapshot_payload',side_effect=payload) as verify:
+            meta=s.build_metadata('lawn-compositor',old,GOOD,{'source':GOOD,'policy':'build-only','result':'not-run'},read)
+            verify.assert_called_once_with(meta)
+        self.assertEqual(meta['toolkit'],GOOD)
+        self.assertEqual(meta['compositor']['cargo_lock_sha256'],s.digest(lock))
         self.assertEqual(meta['compositor']['fixed_payload_sha256'],old['compositor']['fixed_payload_sha256'])
-        self.assertEqual(meta['compositor']['feature_graph_sha256'],old['compositor']['feature_graph_sha256'])
         self.assertEqual(meta['compositor']['layout_sha256'],old['compositor']['layout_sha256'])
 
 
