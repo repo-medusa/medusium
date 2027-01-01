@@ -47,10 +47,15 @@ runuser -u builder -- bash -ec '
     PYTHONPATH=/src/ci python3 -B - <<"PYRECEIPT"
 import promote as p
 from pathlib import Path
+import os
 meta = p.LAWN["lawn-compositor"]
 assert p.compositor_gles_only(meta)
 for key, relative in p.compositor_source_files(meta).items():
-    p.check_sha(Path("/build/upstream") / relative, meta["compositor"][key])
+    if key == "cargo_lock_sha256" and meta.get("lock_origin") == "generated":
+        p.require("MEDUSIUM_RESOLVED_LOCK" in os.environ, "Generated lock missing from build")
+        p.check_sha(Path(os.environ["MEDUSIUM_RESOLVED_LOCK"]), meta["compositor"][key])
+    else:
+        p.check_sha(Path("/build/upstream") / relative, meta["compositor"][key])
 print(p.compositor_receipt(meta), end="", file=open("/build/compositor-build-receipt.tsv", "w"))
 PYRECEIPT
     cp /build/upstream/packaging/arch/PKGBUILD /build/recipe/PKGBUILD
@@ -82,6 +87,12 @@ s = s.replace(old, "\x27rustup\x27")
 anchor = "  source packaging/build-env.sh\n"
 assert s.count(anchor) == 2, "Unexpected upstream build/check functions"
 s = s.replace(anchor, anchor + "  export RUSTFLAGS=\"${RUSTFLAGS:-} -l dylib=icuuc\"\n")
+# The generated lock is an immutable build input from the plan. Install it
+# (or verify the legacy source lock) before the locked Cargo release build.
+prepare_anchor = "  python3 packaging/verify-source-assets.py\n"
+assert s.count(prepare_anchor) == 1, "Unexpected upstream prepare function"
+s = s.replace(prepare_anchor, prepare_anchor +
+              "  python3 /src/ci/install-build-lock.py /src/ci/promotion-plan.json lawn-compositor Cargo.lock\n")
 # The package stage is still checked as an archive by the publisher below.
 # Upstream verify-stage also executes the compositor; do not run runtime tests.
 verify = "  bash packaging/verify-stage.sh \"$pkgdir\"\n"
