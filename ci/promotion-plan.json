@@ -251,6 +251,34 @@
       "workflow": ".github/workflows/build-packages.yml",
       "job": "build",
       "integrated": true
+    },
+    "lawn-calculator": {
+      "source": "5ce1c1d546bb8a08b15eba6cc93a07310888d5a4",
+      "version": "1.0.0.r1.5ce1c1d546bb-1",
+      "toolkit": "056d580ce5c6ee69d57bcb6e3628db309e064dad",
+      "source_checks": {
+        "source": "5ce1c1d546bb8a08b15eba6cc93a07310888d5a4",
+        "result": "not-run",
+        "policy": "build-only"
+      },
+      "license_profile": "BSD-3-Clause",
+      "native": {
+        "cargo_lock_sha256": "7b08a2af804d5f7eab0e99b7457b4fa67747c97d4e5bfbd37ce4b6a0fab64300",
+        "desktop_sha256": "95b9c383740c3d63ebec275178e525dafc58f876c3fd11b1211f3c70d7a51a5c",
+        "patch_sha256": "f2ccd214f2dd1e453fb0d25d69d2f1ef89d03bc81e4113a58e30cb149c905c55",
+        "gpui_archive_sha256": "6cc51a31e5e6ced7a24010af692016d99c3748c5aaa00873e6f9179dd94e24ec",
+        "notices": {
+          "LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "lawn-toolkit/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "gpui-fast/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+          "gpui-fast-platform/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+          "gpui-fast-wgpu/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+          "gpui-fast-linux/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4"
+        }
+      },
+      "workflow": ".github/workflows/build-packages.yml",
+      "job": "build",
+      "integrated": true
     }
   },
   "panel_upgrade": {
