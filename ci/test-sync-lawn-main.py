@@ -135,6 +135,42 @@ class TestSync(unittest.TestCase):
             with self.assertRaises(RuntimeError):s.git_dependency_revision(deps,packages,'lawn-toolkit',repo)
         self.assertEqual(s.git_dependency_revision({'git':url,'rev':OLD},[pkg(f'git+{url}?rev={OLD}#{OLD}')],'lawn-toolkit',repo),OLD)
 
+    def test_launcher_selection_main_branch_notice_stays_bound_to_lock(self):
+        repo = 'os-medusa/lawn-launcher'; url = 'https://github.com/' + repo
+        native_notice = b'exact notice fixture'
+        notice_hash = s.digest(native_notice)
+        def package(source, version='0.1.0', name='lawn-launcher-selection'):
+            return {'name':name, 'version':version, 'source':source}
+        def own(source_spec):
+            def get(path):
+                if path == 'Cargo.toml':
+                    return f'[dependencies]\nlawn-launcher-selection = {{ git = "{url}", {source_spec} }}\n'.encode()
+                if path == p.LAUNCHER_SELECTION_NOTICE: return native_notice
+                self.fail(path)
+            return get
+        def read(repo_actual, sha, path):
+            self.assertEqual((repo_actual,sha,path),(repo,GOOD,'LICENSE'))
+            return native_notice
+        branch = [package(f'git+{url}?branch=main#{GOOD}')]
+        with patch.object(p,'LAUNCHER_SELECTION_NOTICE_SHA',notice_hash), patch.object(s,'main_sha',return_value=GOOD):
+            self.assertEqual(s.selection_notice(branch,own('branch = "main"'),read),{p.LAUNCHER_SELECTION_NOTICE:notice_hash})
+            legacy = [package(f'git+{url}?rev={GOOD}#{GOOD}')]
+            self.assertEqual(s.selection_notice(legacy,own(f'rev = "{GOOD}"'),read),{p.LAUNCHER_SELECTION_NOTICE:notice_hash})
+            for packages, spec in ((branch,'branch = "dev"'),(legacy,'branch = "main"'),(branch, f'rev = "{GOOD}"'),
+                    (branch+branch,'branch = "main"'),([package(branch[0]['source'],'0.2.0')],'branch = "main"'),
+                    ([package(f'git+https://example.invalid/lawn-launcher?branch=main#{GOOD}')],'branch = "main"')):
+                with self.assertRaises(RuntimeError): s.selection_notice(packages,own(spec),read)
+        with patch.object(p,'LAUNCHER_SELECTION_NOTICE_SHA',notice_hash), patch.object(s,'main_sha',return_value=OLD):
+            with patch.object(s,'gh',return_value={'status':'ahead','behind_by':0}) as compare:
+                self.assertEqual(s.selection_notice(branch,own('branch = "main"'),read),{p.LAUNCHER_SELECTION_NOTICE:notice_hash})
+                compare.assert_called_once_with(repo,f'compare/{GOOD}...{OLD}?per_page=1')
+            with patch.object(s,'gh',return_value={'status':'diverged','behind_by':1}):
+                with self.assertRaises(RuntimeError): s.selection_notice(branch,own('branch = "main"'),read)
+        with patch.object(p,'LAUNCHER_SELECTION_NOTICE_SHA',notice_hash), patch.object(s,'main_sha',return_value=GOOD):
+            with self.assertRaises(RuntimeError): s.selection_notice(branch,own('branch = "main"'),lambda *_: b'wrong notice')
+            with self.assertRaises(RuntimeError): s.selection_notice(branch,lambda _: b'[dependencies]\n',read)
+        self.assertEqual(s.selection_notice([],lambda *_: self.fail('unexpected read'),read),{})
+
     def test_compositor_receipts_updated_without_weakening_package_envelope(self):
         old=p.LAWN['lawn-compositor'];seen=[]
         url='https://github.com/os-medusa/lawn-toolkit.git'

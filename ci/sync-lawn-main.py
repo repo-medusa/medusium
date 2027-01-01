@@ -193,10 +193,16 @@ def selection_notice(packages, own, read):
     if not selected:
         return {}
     require(len(selected) == 1, 'Ambiguous Launcher selection dependency')
-    match = re.fullmatch(r'git\+https://github\.com/os-medusa/lawn-launcher\?rev=([0-9a-f]{40})#\1', selected[0].get('source',''))
-    require(match is not None and selected[0]['version'] == '0.1.0', 'Wrong Launcher selection dependency identity')
+    require(selected[0]['version'] == '0.1.0', 'Wrong Launcher selection dependency identity')
+    # Keep the immutable lock receipt and notice bound to the declared source,
+    # while allowing the same explicit main-branch policy as Toolkit/Framework.
+    manifest = tomllib.loads(own('Cargo.toml').decode())
+    dep = manifest.get('dependencies', {}).get('lawn-launcher-selection')
+    require(isinstance(dep, dict), 'Missing Launcher selection dependency declaration')
+    repo = 'os-medusa/lawn-launcher'
+    sha = git_dependency_revision(dep, packages, 'lawn-launcher-selection', repo)
     notice = digest(own(p.LAUNCHER_SELECTION_NOTICE))
-    require(notice == p.LAUNCHER_SELECTION_NOTICE_SHA == digest(read('os-medusa/lawn-launcher',match[1],'LICENSE')), 'Launcher selection notice mismatch')
+    require(notice == p.LAUNCHER_SELECTION_NOTICE_SHA == digest(read(repo,sha,'LICENSE')), 'Launcher selection notice mismatch')
     return {p.LAUNCHER_SELECTION_NOTICE: notice}
 
 
