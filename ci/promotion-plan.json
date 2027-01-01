@@ -214,6 +214,43 @@
       "workflow": ".github/workflows/build-packages.yml",
       "job": "build",
       "integrated": true
+    },
+    "lawn-shell": {
+      "source": "2ce32c98f1ef22aa1855a408dea405bbd18fd424",
+      "version": "0.1.0.r1.2ce32c98f1ef-1",
+      "toolkit": "a462d307d94e52cccc5b9d133bbb0c9416e455ea",
+      "source_checks": {
+        "source": "2ce32c98f1ef22aa1855a408dea405bbd18fd424",
+        "result": "not-run",
+        "policy": "build-only"
+      },
+      "license_profile": "GPL-3.0-only",
+      "native": {
+        "cargo_lock_sha256": "adc193565253a176781559a9da8d874b407100a7e6bf5645b87dafa9d07f629a",
+        "notices": {
+          "LICENSES/Cutefish-BSD-3-Clause.txt": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "SOURCE-NOTICES.md": "a751cde91990b1f4007eb0f4eb80592571ba3fd439cb71efcd012deadb29c117",
+          "LICENSES/Medusa-MIT.txt": "ce60dfb19ff459b1ba074271397d9e33afd909414af613c755b54aec69d58ba2",
+          "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+          "lawn-toolkit/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "gpui-fast/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+          "gpui-fast-linux/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+          "gpui-fast-wgpu/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+          "gpui-fast-platform/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+          "gpui-base/LICENSE-APACHE": "d1b0449e5478c574ba4f686c2656df7fe77d66821a61f8b6ed3378a58ed9a811"
+        },
+        "features": "native-frame-presentation,native-output-inventory,native-locale",
+        "overlay_files": {
+          "patches/gpui-fast-0.1.24-presentation.patch": "d3f4a5713f166385ee37540b1ac49db080b6f13946c7a671ffdfbb572c70e26a",
+          "patches/gpui-fast-linux-0.1.24-presentation.patch": "a489c6ee80424dd747256a0bd769445b1c61404d5f3d95bcc1d2f62e4811d631",
+          "patches/gpui-fast-wgpu-0.1.24-presentation.patch": "811cb1d58255229e3c518ea770448df9f868c0432f5331ee189dbaeae375a4b9",
+          "scripts/prepare-gpui-presentation.py": "b40995a5965f0f82e575b6948429d39f85fb3c889d4916ca56623926a9911342"
+        }
+      },
+      "lock_origin": "generated",
+      "workflow": ".github/workflows/build-packages.yml",
+      "job": "build",
+      "integrated": true
     }
   },
   "panel_upgrade": {
