@@ -23,6 +23,19 @@ OVERLAY = {
 }
 OVERLAY_FILES = frozenset({'scripts/prepare-gpui-presentation.py'} |
                           {f'patches/{c}-{GPUI_VERSION}-presentation.patch' for c in OVERLAY})
+# Exact reviewed display-instance overlay; the only permitted graph delta
+# is gpui-fast-linux -> the existing wayland-scanner registry package.
+# Toolkit 7fa3b009 tree 3ff9fe36; Shell c2788d6 reproducibility recipe.
+SCANNER_TOOLKIT = '7fa3b009833f8ea2993e060731d11748d31824b2'
+SCANNER_OVERLAY_FILES = {
+    'scripts/prepare-gpui-presentation.py': '2474a57221941163276d78e58e1e5a9aedcc951ca24901a597d3cdfad2392e39',
+    'patches/gpui-fast-0.1.24-presentation.patch': 'a3071aa14d80e1671504102498129a8b1195a98cc45d26c72556bcca35814208',
+    'patches/gpui-fast-linux-0.1.24-presentation.patch': 'fc6339d273d987c3ff5bef286d0ba460b72cd4160bcfd561207c9e88e79dcb73',
+    'patches/gpui-fast-wgpu-0.1.24-presentation.patch': '811cb1d58255229e3c518ea770448df9f868c0432f5331ee189dbaeae375a4b9',
+}
+SCANNER_VERSION = '0.31.11'
+SCANNER_SHA = '338e30461b3a2b67d70eb30a6d89f8e0c93a833e07d2ae89085cd070c4a00ac0'
+REGISTRY = 'registry+https://github.com/rust-lang/crates.io-index'
 GPUI_LICENSE_SHA = '5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4'
 BASE_LICENSE_SHA = 'd1b0449e5478c574ba4f686c2656df7fe77d66821a61f8b6ed3378a58ed9a811'
 DEPS = frozenset('glibc libgcc wayland libxkbcommon libxkbcommon-x11 libxcb libx11 fontconfig freetype2 libglvnd vulkan-icd-loader icu systemd-libs dbus openssl glib2'.split())
@@ -58,7 +71,7 @@ def check_canonical_lock(data, toolkit):
     return rows
 
 
-def check_overlay_lock(canonical, overlay, toolkit):
+def check_overlay_lock(canonical, overlay, toolkit, overlay_files=None):
     old_rows=check_canonical_lock(canonical,toolkit)
     new_rows=lock_rows(overlay)
     def index(rows):
@@ -69,9 +82,22 @@ def check_overlay_lock(canonical, overlay, toolkit):
     require(before.keys()==after.keys(), 'Native overlay changed package/version graph')
     changed={k for k in before if before[k]!=after[k]}
     require(changed=={(n,GPUI_VERSION) for n in OVERLAY}, 'Unexpected native overlay lock changes')
+    scanner_overlay = toolkit == SCANNER_TOOLKIT
+    if scanner_overlay:
+        require(overlay_files == SCANNER_OVERLAY_FILES, 'Wrong qualified scanner overlay source receipt')
+        scanner = [row for row in old_rows if row['name']=='wayland-scanner']
+        require(len(scanner)==1 and scanner[0]['version']==SCANNER_VERSION
+                and scanner[0].get('source')==REGISTRY and scanner[0].get('checksum')==SCANNER_SHA,
+                'Wrong existing Wayland scanner registry identity')
     for key in changed:
-        require(after[key]=={k:v for k,v in before[key].items() if k not in ('source','checksum')},
-                'Unexpected GPUI package dependency change')
+        expected = {k:v for k,v in before[key].items() if k not in ('source','checksum')}
+        if scanner_overlay and key == ('gpui-fast-linux', GPUI_VERSION):
+            deps=expected.get('dependencies')
+            require(isinstance(deps,list) and all(isinstance(d,str) and d.split() for d in deps)
+                    and len(deps)==len(set(deps)) and all(d.split()[0]!='wayland-scanner' for d in deps),
+                    'Canonical GPUI Linux lock must not already contain scanner edge')
+            expected['dependencies'] = sorted([*deps,'wayland-scanner'])
+        require(after[key]==expected, 'Unexpected GPUI package dependency change')
 
 
 def depends(name):
@@ -105,6 +131,8 @@ def validate(name, meta):
     require(native['notices']['gpui-base/LICENSE-APACHE']==BASE_LICENSE_SHA,'Wrong GPUI Base notice')
     if name=='lawn-shell':
         require(set(native['overlay_files'])==OVERLAY_FILES and all(HEX.fullmatch(v) for v in native['overlay_files'].values()), 'Incomplete overlay source receipt')
+        if meta['toolkit']==SCANNER_TOOLKIT:
+            require(native['overlay_files']==SCANNER_OVERLAY_FILES, 'Wrong qualified scanner overlay source receipt')
     else:
         require(HEX.fullmatch(native['po_sha256']),'Wrong Auth translation receipt')
     return native
@@ -185,7 +213,7 @@ def verify_package(path, info, name, meta, verify_elf):
     require(digest(canonical)==native['cargo_lock_sha256'],'Packaged lock digest mismatch')
     check_canonical_lock(canonical,meta['toolkit'])
     if name=='lawn-shell':
-        check_overlay_lock(canonical,bodies[prefix+'overlay.Cargo.lock'],meta['toolkit'])
+        check_overlay_lock(canonical,bodies[prefix+'overlay.Cargo.lock'],meta['toolkit'],native['overlay_files'])
     else:
         require(digest(bodies[prefix+'po/ru.po'])==native['po_sha256'],'Auth translation source mismatch')
         mo=bodies['usr/share/locale/ru/LC_MESSAGES/lawn-auth.mo']
@@ -200,7 +228,8 @@ if __name__ == '__main__':
     if action=='prepare':
         prepare(name,meta,*map(Path,args))
     elif action=='verify-overlay':
-        check_overlay_lock(Path(args[0]).read_bytes(),Path(args[1]).read_bytes(),meta['toolkit'])
+        require(name=='lawn-shell','Overlay verification belongs to Lawn Shell')
+        check_overlay_lock(Path(args[0]).read_bytes(),Path(args[1]).read_bytes(),meta['toolkit'],meta['native']['overlay_files'])
     elif action=='receipt':
         sys.stdout.buffer.write(receipt(name,meta))
     elif action=='pins':
