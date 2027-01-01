@@ -58,6 +58,13 @@ def selected_source_metadata(name, old, source, snapshot, resolved_root):
     refs = {k:record[k] for k in ('toolkit','framework')}
     receipt,data = read_generated_lock(resolved_root,name,source,**refs,
                                        expected_sha256=record['cargo_lock_sha256'])
+    # When the manifest has not changed, a newer package generation must not
+    # silently rewind a moving dependency (literal pins cannot change).
+    if old and old['source']==source:
+        for key,dependency_repo in (('toolkit',sync.TOOLKIT_REPO),('framework',sync.FRAMEWORK_REPO)):
+            previous,selected=old.get(key),refs[key]
+            if previous is not None and selected is not None and previous!=selected:
+                sync.require_ancestor(dependency_repo,previous,selected,'Selected '+key)
     def read(r,sha,path):
         if (r,sha,path)==(repo,source,'Cargo.lock'):
             return data
@@ -76,6 +83,22 @@ def selected_source_metadata(name, old, source, snapshot, resolved_root):
     return new
 
 
+def select_source_snapshot(name, old, snapshot):
+    """Keep the resolver's exact snapshot if upstream advanced normally."""
+    repo='os-medusa/'+name
+    head=sync.main_sha(repo)
+    if snapshot is None:
+        source=head
+    else:
+        record=snapshot.get(name,{})
+        p.require(record.get('state') in ('source','generated'),'Dependency resolution is incomplete')
+        source=record.get('source')
+        sync.require_ancestor(repo,source,head,'Resolved source')
+    if old:
+        sync.require_ancestor(repo,old['source'],source,'Source plan')
+    return source
+
+
 def plan():
     result = copy.deepcopy(p.PLAN)
     failed = False
@@ -85,11 +108,7 @@ def plan():
     for name in sync.ORDER:
         try:
             old = p.LAWN.get(name)
-            source = sync.main_sha('os-medusa/' + name)
-            if old and old['source'] != source:
-                ancestry = sync.gh('os-medusa/' + name, f'compare/{old["source"]}...{source}?per_page=1')
-                p.require(ancestry.get('status') == 'ahead' and ancestry.get('behind_by') == 0,
-                          'Source main is not a fast-forward')
+            source = select_source_snapshot(name,old,snapshot)
             new = selected_source_metadata(name,old,source,snapshot,resolved_root)
             if new is None:
                 continue

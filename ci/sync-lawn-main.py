@@ -161,25 +161,41 @@ def get_one(pattern, data, label):
 TOOLKIT_REPO = 'os-medusa/lawn-toolkit'
 
 
-def toolkit_from_prepare(prep, legacy_pin):
-    """Resolve the branch once; makepkg receives only the selected commit."""
-    markers = re.findall(r'^toolkit_ref=(.*)$', prep.decode(), re.M)
+def require_ancestor(repo, ancestor, descendant, label):
+    """A selected snapshot must remain on the source branch, never replay a fork."""
+    require(isinstance(ancestor,str) and REV.fullmatch(ancestor)
+            and isinstance(descendant,str) and REV.fullmatch(descendant), f'Invalid {label} revision')
+    if ancestor != descendant:
+        relation = gh(repo,f'compare/{ancestor}...{descendant}?per_page=1')
+        require(relation.get('status') == 'ahead' and relation.get('behind_by') == 0,
+                f'{label} is not a fast-forward')
+
+
+def prepared_dependency(prep, marker, legacy_pin, repo, label, selected=None):
+    """Resolver selects a main tip once; planner verifies ancestry, not equality to a moving ref."""
+    markers=re.findall(r'^'+marker+r'=(.*)$',prep.decode(),re.M)
     if markers:
-        require(markers == ['refs/heads/main'], 'Unexpected Toolkit source branch')
-        return main_sha(TOOLKIT_REPO)
-    return get_one(legacy_pin, prep, 'Toolkit')
+        require(markers==['refs/heads/main'],f'Unexpected {label} source branch')
+        head=main_sha(repo)
+        if selected is not None:
+            require_ancestor(repo,selected,head,label)
+            return selected
+        return head
+    pin=get_one(legacy_pin,prep,label)
+    if selected is not None:
+        require(selected==pin,f'{label} selected commit differs from source pin')
+    return pin
+
+
+def toolkit_from_prepare(prep, legacy_pin, selected=None):
+    return prepared_dependency(prep,'toolkit_ref',legacy_pin,TOOLKIT_REPO,'Toolkit',selected)
 
 
 FRAMEWORK_REPO = 'os-medusa/lawn-framework'
 
 
-def framework_from_prepare(prep):
-    """Same explicit main snapshot policy as the existing Toolkit path checkout."""
-    markers = re.findall(r'^framework_ref=(.*)$', prep.decode(), re.M)
-    if markers:
-        require(markers == ['refs/heads/main'], 'Unexpected Framework source branch')
-        return main_sha(FRAMEWORK_REPO)
-    return get_one(r'^framework=([0-9a-f]{40})$',prep,'Framework')
+def framework_from_prepare(prep,selected=None):
+    return prepared_dependency(prep,'framework_ref',r'^framework=([0-9a-f]{40})$',FRAMEWORK_REPO,'Framework',selected)
 
 
 def git_dependency_revision(dep, packages, name, repo):
@@ -240,9 +256,11 @@ def launcher_metadata(old, source, proof, read=source_file, resolved_refs=None):
     repo='os-medusa/lawn-launcher'
     own=lambda path:read(repo,source,path)
     prep=own('scripts/prepare-deps.sh')
-    toolkit=toolkit_from_prepare(prep, r'^revision=([0-9a-f]{40})$')
+    selected = resolved_refs['toolkit'] if resolved_refs is not None else None
     if resolved_refs is not None:
-        require(resolved_refs['toolkit']==toolkit and resolved_refs['framework'] is None, 'Launcher prepared dependency changed during resolution')
+        require(isinstance(selected,str) and REV.fullmatch(selected) and resolved_refs['framework'] is None,
+                'Invalid Launcher prepared dependency receipt')
+    toolkit=toolkit_from_prepare(prep, r'^revision=([0-9a-f]{40})$',selected)
     tree=gh(TOOLKIT_REPO,'git/commits/'+toolkit)['tree']['sha']
     require(REV.fullmatch(tree),'Malformed Launcher Toolkit tree')
     if not re.search(r'^toolkit_ref=',prep.decode(),re.M):
@@ -458,11 +476,13 @@ def build_metadata(name, old, source, proof, read=source_file, resolved_refs=Non
         p.compositor_receipt(meta)
         return meta
     prep = own('scripts/prepare-deps.sh')
-    meta['toolkit'] = toolkit_from_prepare(prep, r'^toolkit=([0-9a-f]{40})$')
-    meta['framework'] = framework_from_prepare(prep)
+    selected_toolkit=resolved_refs['toolkit'] if resolved_refs is not None else None
+    selected_framework=resolved_refs['framework'] if resolved_refs is not None else None
     if resolved_refs is not None:
-        require(meta['toolkit']==resolved_refs['toolkit'] and meta['framework']==resolved_refs['framework'],
-                'Prepared dependency changed during resolution')
+        require(all(isinstance(ref,str) and REV.fullmatch(ref) for ref in (selected_toolkit,selected_framework)),
+                'Invalid prepared dependency receipt')
+    meta['toolkit'] = toolkit_from_prepare(prep, r'^toolkit=([0-9a-f]{40})$',selected_toolkit)
+    meta['framework'] = framework_from_prepare(prep,selected_framework)
     kind = name.removeprefix('lawn-')
     native = meta['native']
     native['gpui_patch_sha256'] = digest(own(f'patches/gpui-fast-linux-0.1.24-{kind}-native.patch'))
