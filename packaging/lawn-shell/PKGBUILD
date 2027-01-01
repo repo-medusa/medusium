@@ -1,0 +1,61 @@
+# Maintainer: Medusium
+pkgname=lawn-shell
+pkgdesc='Lawn single-process desktop shell (experimental, no automatic session activation)'
+arch=('x86_64')
+url="https://github.com/os-medusa/$pkgname"
+license=('GPL-3.0-only' 'BSD-3-Clause' 'MIT' 'Apache-2.0')
+depends=('glibc' 'libgcc' 'wayland' 'libxkbcommon' 'libxkbcommon-x11' 'libxcb' 'libx11'
+         'fontconfig' 'freetype2' 'libglvnd' 'vulkan-icd-loader' 'icu' 'systemd-libs' 'dbus' 'openssl' 'glib2')
+makedepends=('git' 'rustup' 'pkgconf' 'python' 'clang' 'vulkan-headers' 'gettext')
+options=('!debug' '!lto')
+: "${MEDUSIUM_CI_DIR:?Medusium package build context required}"
+_pins=$(python3 "$MEDUSIUM_CI_DIR/lawn_optional_app.py" pins "$MEDUSIUM_CI_DIR/promotion-plan.json" "$pkgname") || return 1
+mapfile -t _v <<<"$_pins"
+[[ ${#_v[@]} == 4 ]] || return 1
+_commit=${_v[0]}; _version=${_v[1]}; _toolkit=${_v[2]}; _features=${_v[3]}
+pkgver=${_version%-*}; pkgrel=${_version##*-}
+source=("$pkgname::git+https://github.com/os-medusa/$pkgname.git#commit=$_commit"
+        "lawn-toolkit::git+https://github.com/os-medusa/lawn-toolkit.git#commit=$_toolkit")
+sha256sums=('SKIP' 'SKIP')
+_rust=1.101.0
+_env() {
+    export RUSTUP_HOME="$srcdir/rustup" CARGO_HOME="$srcdir/cargo" CARGO_TARGET_DIR="$srcdir/target"
+    export CARGO_NET_GIT_FETCH_WITH_CLI=true RUSTFLAGS="${RUSTFLAGS:-} -l dylib=icuuc"
+}
+prepare() {
+    [[ $(git -C "$srcdir/$pkgname" rev-parse HEAD) == "$_commit" ]]
+    [[ $(git -C "$srcdir/lawn-toolkit" rev-parse HEAD) == "$_toolkit" ]]
+    cd "$srcdir/$pkgname"
+    _env
+    rustup toolchain install "$_rust" --profile minimal --no-self-update
+    python3 "$MEDUSIUM_CI_DIR/install-build-lock.py" "$MEDUSIUM_CI_DIR/promotion-plan.json" "$pkgname" Cargo.lock
+    python3 "$MEDUSIUM_CI_DIR/lawn_optional_app.py" prepare "$MEDUSIUM_CI_DIR/promotion-plan.json" "$pkgname" "$PWD" "$srcdir/lawn-toolkit" "$srcdir/native-work"
+    cargo +"$_rust" fetch --locked
+    cargo +"$_rust" --config "$srcdir/native-work/overlay/patch.toml" metadata --offline --format-version=1 --filter-platform x86_64-unknown-linux-gnu --features "$_features" >/dev/null
+    python3 "$MEDUSIUM_CI_DIR/lawn_optional_app.py" verify-overlay "$MEDUSIUM_CI_DIR/promotion-plan.json" "$pkgname" "$srcdir/native-work/canonical.Cargo.lock" Cargo.lock
+}
+build() {
+    cd "$srcdir/$pkgname"
+    _env
+    cargo +"$_rust" --config "$srcdir/native-work/overlay/patch.toml" build --frozen --release --features "$_features" --bin "$pkgname"
+}
+package() {
+    _env
+    cd "$srcdir/$pkgname"
+    install -Dm755 "$CARGO_TARGET_DIR/release/$pkgname" "$pkgdir/usr/bin/$pkgname"
+    share="$pkgdir/usr/share/$pkgname"; notices="$pkgdir/usr/share/licenses/$pkgname"
+    install -Dm644 "$srcdir/native-work/canonical.Cargo.lock" "$share/canonical.Cargo.lock"
+    install -Dm644 Cargo.lock "$share/overlay.Cargo.lock"
+    python3 "$MEDUSIUM_CI_DIR/lawn_optional_app.py" receipt "$MEDUSIUM_CI_DIR/promotion-plan.json" "$pkgname" > "$share/build-receipt.json"
+    for f in LICENSE LICENSES/Cutefish-BSD-3-Clause.txt LICENSES/Medusa-MIT.txt SOURCE-NOTICES.md; do
+        install -Dm644 "$f" "$notices/$f"
+    done
+    install -Dm644 "$srcdir/lawn-toolkit/LICENSE" "$notices/lawn-toolkit/LICENSE"
+    local c
+    for c in gpui-fast gpui-fast-linux gpui-fast-wgpu gpui-fast-platform; do
+        local matches=("$CARGO_HOME"/registry/src/*/"$c-0.1.24"/LICENSE)
+        [[ ${#matches[@]} == 1 ]] && install -Dm644 "${matches[0]}" "$notices/$c/LICENSE"
+    done
+    local base=("$CARGO_HOME"/registry/src/*/gpui-base-1.1.0/LICENSE-APACHE)
+    [[ ${#base[@]} == 1 ]] && install -Dm644 "${base[0]}" "$notices/gpui-base/LICENSE-APACHE"
+}

@@ -179,7 +179,7 @@ class TestSync(unittest.TestCase):
             seen.append(path)
             if path=='Cargo.toml':return f'[package]\nlicense="{p.compositor_license_profile(old)}"\n[dependencies]\nlawn-toolkit = {{ git = "{url}", branch = "main" }}\n'.encode()
             if path=='Cargo.lock':return lock
-            if path=='packaging/arch/PKGBUILD':return b'pkgname=lawn-compositor\n'
+            if path=='packaging/arch/PKGBUILD':return ('pkgname='+p.actual_package_name('lawn-compositor',old)+'\n').encode()
             return path.encode()
         # The actual promotion path uses build-only for current GLES main.
         # Do not fetch a synthetic source revision; assert the independent

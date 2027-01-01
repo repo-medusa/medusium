@@ -21,13 +21,14 @@ import time
 import urllib.parse
 
 import promote as p
+import lawn_optional_app as optional_apps
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAN_PATH = ROOT / 'ci/promotion-plan.json'
 PLACEHOLDER = 'MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED'
 REV = re.compile(r'[0-9a-f]{40}')
 BASE_SHA = '3de2f30a2c48143ede7656e7aab45684e39734f2f9eb087f4df2c71ac520c594'
-ORDER = ('lawn-launcher', 'lawn-dock', 'lawn-panel', 'lawn-settings', 'lawn-compositor')
+ORDER = ('lawn-launcher', 'lawn-dock', 'lawn-panel', 'lawn-settings', 'lawn-compositor', *optional_apps.NAMES)
 SHELL_FLOW = 'build-lawn-shell-preview.yml'
 COMP_FLOW = 'build-lawn-preview.yml'
 
@@ -387,7 +388,34 @@ def compositor_package_name(recipe):
     return names[0]
 
 
+def optional_app_metadata(name, old, source, proof, read=source_file):
+    repo='os-medusa/'+name
+    own=lambda path:read(repo,source,path)
+    manifest=tomllib.loads(own('Cargo.toml').decode())
+    require(manifest['package']['name']==name and manifest['package']['license']=='GPL-3.0-only',
+            'Unexpected optional Lawn package identity')
+    data=own('Cargo.lock')
+    rows=optional_apps.lock_rows(data)
+    toolkit=git_dependency_revision(manifest['dependencies']['lawn-toolkit'],rows,'lawn-toolkit',TOOLKIT_REPO)
+    optional_apps.check_canonical_lock(data,toolkit)
+    notices={path:digest(own(path)) for path in optional_apps.source_notices(name)}
+    notices['lawn-toolkit/LICENSE']=digest(read(TOOLKIT_REPO,toolkit,'LICENSE'))
+    notices.update({f'{c}/LICENSE':optional_apps.GPUI_LICENSE_SHA for c in (*optional_apps.OVERLAY,'gpui-fast-platform')})
+    notices['gpui-base/LICENSE-APACHE']=optional_apps.BASE_LICENSE_SHA
+    native={'cargo_lock_sha256':digest(data),'notices':notices,'features':optional_apps.FEATURES[name]}
+    if name=='lawn-shell':
+        native['overlay_files']={path:digest(read(TOOLKIT_REPO,toolkit,path)) for path in sorted(optional_apps.OVERLAY_FILES)}
+    else:
+        native['po_sha256']=digest(own('po/ru.po'))
+    version=next_version(old['version'],source) if old else '0.1.0.r1.'+source[:12]+'-1'
+    meta={'source':source,'version':version,'toolkit':toolkit,'source_checks':proof,
+          'license_profile':'GPL-3.0-only','native':native}
+    optional_apps.validate(name,meta)
+    return meta
+
+
 def build_metadata(name, old, source, proof, read=source_file, resolved_refs=None):
+    if name in optional_apps.NAMES: return optional_app_metadata(name,old,source,proof,read)
     if name=='lawn-settings': return settings_metadata(old,source,proof,read)
     if name=='lawn-launcher': return launcher_metadata(old,source,proof,read,resolved_refs)
     repo = 'os-medusa/' + name

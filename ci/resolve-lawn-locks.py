@@ -68,7 +68,7 @@ def resolve_package(output,name,source):
         run('cargo','+'+RUST,'generate-lockfile',cwd=root,env=env)
         data=(root/'Cargo.lock').read_bytes()
         packages=tomllib.loads(data.decode())['package']
-        if name in ('lawn-compositor','lawn-settings'):
+        if name in ('lawn-compositor','lawn-settings',*sync.optional_apps.NAMES):
             deps=tomllib.loads((root/'Cargo.toml').read_text())['dependencies']
             toolkit=sync.git_dependency_revision(deps['lawn-toolkit'],packages,'lawn-toolkit',sync.TOOLKIT_REPO)
             if name=='lawn-settings':
