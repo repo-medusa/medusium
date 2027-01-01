@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Cutefish-style incremental build, signed cache/fallback, one publication."""
 import copy
+import hashlib
 import importlib
 import json
 import os
@@ -18,7 +19,14 @@ import promote as p
 sync = importlib.import_module("sync-lawn-main")
 ROOT = Path(__file__).resolve().parent.parent
 KEY = ROOT / 'ci/medusium-key.asc'
-NAMES = ('bundle-portal', *sync.ORDER)
+META_NAME = 'lawn-desktop'
+META_DEPENDS = frozenset({'lawn-compositor', 'lawn-dock', 'lawn-panel', 'lawn-launcher', 'lawn-settings'})
+META_RECIPE = ROOT / 'packaging/lawn-desktop/PKGBUILD'
+META_VERSION = '0.0.1-1'
+# The metapackage has no upstream source tree; bind provenance to its recipe.
+META_SOURCE = hashlib.sha1(f'blob {META_RECIPE.stat().st_size}\0'.encode() + META_RECIPE.read_bytes()).hexdigest()
+CATALOG = {**p.PACKAGES, META_NAME: {'version': META_VERSION, 'source': META_SOURCE, 'source_kind': 'recipe-blob'}}
+NAMES = ('bundle-portal', *sync.ORDER, META_NAME)
 FILENAME = re.compile(r'[a-z0-9.-]+-x86_64\.pkg\.tar\.zst')
 PROOF = 'lawn-provenance.json'
 
@@ -112,6 +120,34 @@ def validate_cached(folder, entry, verifier):
     p.check_sha(path, entry['sha256'])
 
 
+def package_filename(name):
+    return p.filename(name, CATALOG)
+
+
+def verify_package(path, name):
+    p.verify_package(path, name, CATALOG)
+    if name != META_NAME:
+        return
+    info = p.command('tar', '--zstd', '-xOf', str(path), '.PKGINFO')
+    deps = re.findall(r'^depend = (.*)$', info, re.M)
+    p.require(len(deps) == len(META_DEPENDS) and set(deps) == META_DEPENDS,
+              'Unexpected metapackage dependencies')
+    p.require(not re.search(r'^(?:optdepend|provides|conflict|replaces|backup|install) = ', info, re.M),
+              'Unexpected metapackage metadata')
+    files = p.command('tar', '--zstd', '-tf', str(path)).splitlines()
+    p.require(set(files) == {'.PKGINFO', '.BUILDINFO', '.MTREE'},
+              'Metapackage must contain only package metadata')
+
+
+def require_newer(name, desired, previous):
+    if name == META_NAME:
+        numeric = lambda version: tuple(map(int, re.fullmatch(r'(\d+)\.(\d+)\.(\d+)-(\d+)', version).groups()))
+        p.require(numeric(desired) > numeric(previous), 'Refusing metapackage downgrade')
+    else:
+        gen = lambda version: int(re.search(r'\.r(\d+)\.', version)[1])
+        p.require(gen(desired) > gen(previous), 'Refusing package downgrade')
+
+
 def compile_package(name, folder):
     script, args = {
         'lawn-launcher': ('build-lawn-launcher.sh', []),
@@ -119,13 +155,14 @@ def compile_package(name, folder):
         'lawn-panel': ('build-lawn-shell.sh', ['panel']),
         'lawn-settings': ('build-lawn-settings.sh', []),
         'lawn-compositor': ('build-lawn-preview.sh', []),
+        META_NAME: ('build-lawn-meta.sh', []),
     }[name]
     subprocess.run(['docker','run','--rm','-v',f'{ROOT}/packaging:/src/packaging:ro',
                     '-v',f'{ROOT}/ci:/src/ci:ro','-v',f'{folder.resolve()}:/out',
                     'archlinux:base','bash','/src/ci/'+script,*args],check=True)
-    filename = p.filename(name)
+    filename = package_filename(name)
     p.require([x.name for x in folder.glob('*.pkg.tar.zst')] == [filename], 'Wrong built package')
-    p.verify_package(folder/filename, name)
+    verify_package(folder/filename, name)
     for child in folder.iterdir():
         if child.name != filename:
             if child.is_dir(): shutil.rmtree(child)
@@ -145,17 +182,19 @@ def build():
         for name in NAMES:
             print(f'::group::{name}',flush=True)
             previous=old.get(name)
-            desired=p.PACKAGES.get(name)
+            desired=CATALOG.get(name)
             folder=out/name
             folder.mkdir()
             state='failed'
             filename=''
-            if desired and (not previous or previous['filename'] != p.filename(name)) and name != 'bundle-portal':
+            if desired and (not previous or previous['filename'] != package_filename(name)) and name != 'bundle-portal':
                 try:
                     if previous:
                         # Numeric generation is monotonic; never downgrade a signed feed.
-                        gen=lambda version: int(re.search(r'\.r(\d+)\.',version)[1])
-                        p.require(gen(desired['version'])>gen(previous['version']), 'Refusing package downgrade')
+                        require_newer(name, desired['version'], previous['version'])
+                    if name == META_NAME:
+                        p.require(all(status[dep]['state'] != 'failed' for dep in META_DEPENDS),
+                                  'Metapackage dependencies are not available')
                     filename=compile_package(name,folder)
                     state='built'
                 except Exception as error:
@@ -166,7 +205,7 @@ def build():
                 filename=previous['filename']
                 fetch_signed(filename,folder,verifier)
                 validate_cached(folder,previous,verifier)
-                state='cached' if desired and filename==p.filename(name) else 'fallback'
+                state='cached' if desired and filename==package_filename(name) else 'fallback'
             if name=='bundle-portal':
                 p.require(state=='cached','Bundle Portal must retain its pinned release')
                 p.check_sha(folder/filename,p.PLAN['bundle']['sha256'])
@@ -211,23 +250,29 @@ def stage():
                 continue
             p.require(FILENAME.fullmatch(filename), 'Unsafe package filename')
             source=incoming/name/filename
+            if name == META_NAME:
+                p.require(META_DEPENDS <= all_info.keys(), 'Metapackage dependencies missing from publication')
             if state=='built':
-                p.require(name!='bundle-portal' and filename==p.filename(name)
+                p.require(name!='bundle-portal' and filename==package_filename(name)
                           and (name not in old or filename!=old[name]['filename']), 'Unexpected package build')
-                p.verify_package(source,name)
-                meta=p.PACKAGES[name]
-                all_info[name]={k:meta[k] for k in ('source','version','toolkit','framework','license_profile') if k in meta}
+                verify_package(source,name)
+                meta=CATALOG[name]
+                all_info[name]={k:meta[k] for k in ('source','version','toolkit','framework','license_profile','source_kind') if k in meta}
                 all_info[name]['source_checks']={'result':'not-run','policy':'build-only'}
             else:
                 p.require(state in ('cached','fallback') and name in old
                           and filename==old[name]['filename'],'Wrong signed cache/fallback')
                 validate_cached(incoming/name,old[name],verifier)
+                if name == META_NAME and state == 'cached':
+                    verify_package(source, name)
+                    p.require(prior[name]['source'] == META_SOURCE,
+                              'Metapackage recipe changed without version bump')
                 shutil.copyfile(str(source)+'.sig',repo/(filename+'.sig'))
                 if name!='bundle-portal':
                     known=prior[name]
                     p.require(known['filename']==filename and known['sha256']==old[name]['sha256'],
                               'Signed provenance differs from signed database')
-                    all_info[name]={k:known[k] for k in ('source','version','toolkit','framework','source_checks','license_profile') if k in known}
+                    all_info[name]={k:known[k] for k in ('source','version','toolkit','framework','source_checks','license_profile','source_kind') if k in known}
                     all_info[name]['version']=old[name]['version']
                 else:
                     p.check_sha(source,p.PLAN['bundle']['sha256'])

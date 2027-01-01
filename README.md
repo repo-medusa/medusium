@@ -5,6 +5,7 @@
 | Пакет | Исходники |
 |---|---|
 | `bundle-portal` | [fakelog/Bundle](https://github.com/fakelog/Bundle) |
+| `lawn-desktop` | Метапакет: compositor, dock, panel, launcher, settings (без собственных исполняемых файлов) |
 | `lawn-compositor` | [os-medusa/lawn-compositor](https://github.com/os-medusa/lawn-compositor) |
 | `lawn-dock` | [os-medusa/lawn-dock](https://github.com/os-medusa/lawn-dock) |
 | `lawn-launcher` | [os-medusa/lawn-launcher](https://github.com/os-medusa/lawn-launcher) |
@@ -33,9 +34,11 @@ curl -fsSL https://repo-medusa.github.io/medusium/install.sh | sudo bash
 
 ```bash
 sudo pacman -Syu
-sudo pacman -S lawn-compositor lawn-dock lawn-panel lawn-settings lawn-launcher
+sudo pacman -S lawn-desktop
 ```
+
+Метапакет `lawn-desktop` устанавливает пять текущих пакетов сеанса и не подменяет их бинарники. Имя `lawn-shell` зарезервировано для [единого исполняемого Shell](https://github.com/os-medusa/lawn-shell), который пока не запускает рабочий сеанс. Его и Lawn Auth можно включить после квалификации интеграции; до этого используются существующие Dock, Panel и Launcher.
 
 Пакеты Lawn остаются в разработке; наличие в репозитории не обещает полную аппаратную совместимость. Обычный сеанс Lawn использует GLES; Vulkan доступен отдельным экспериментальным сеансом.
 
-Для сопровождающих: GitHub Pages использует Actions, приватный ключ находится только в environment `signing` (`MEDUSA_SIGNING_KEY`). Не помещайте ключ в Git. Источник и версия каждого пакета фиксируются в автоматически обновляемом `ci/promotion-plan.json`. Публикуется актуальная версия каждого пакета, как в Cutefish.
+Для сопровождающих: GitHub Pages использует Actions, приватный ключ находится только в environment `signing` (`MEDUSA_SIGNING_KEY`). Не помещайте ключ в Git. Исходники и версии компонентов фиксируются в автоматически обновляемом `ci/promotion-plan.json`; метапакет `lawn-desktop` версионируется собственным PKGBUILD, а его происхождение фиксируется Git blob SHA этого рецепта. Публикуется актуальная версия каждого пакета, как в Cutefish.
