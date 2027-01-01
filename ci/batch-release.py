@@ -42,11 +42,16 @@ def selected_source_metadata(name, old, source, snapshot, resolved_root):
         record = {'state':'source'}
     tracked = sync.source_has_lock(repo, source)
     p.require(tracked == (record['state']=='source'), 'Resolved lock origin differs from exact source tree')
+    actual = (sync.compositor_package_name(sync.source_file(repo, source, 'packaging/arch/PKGBUILD'))
+              if name == 'lawn-compositor' else name)
+    old_actual = p.actual_package_name(name, old) if old else name
+    p.require(old_actual != 'compositor' or actual == 'compositor', 'Refusing compositor package name reversal')
     proof = {'source': source, 'result': 'not-run', 'policy': 'build-only'}
     if tracked:
-        if old and old['source'] == source:
+        if old and old['source'] == source and old_actual == actual:
             return None
         new = sync.build_metadata(name, old, source, proof)
+        p.require(p.actual_package_name(name,new)==actual, 'Package name changed during planning')
         new.pop('lock_origin',None)
         return new
     p.require(snapshot is not None and record['state']=='generated', 'No generated lock receipt')
@@ -58,13 +63,14 @@ def selected_source_metadata(name, old, source, snapshot, resolved_root):
             return data
         return sync.source_file(r,sha,path)
     key = 'compositor' if name == 'lawn-compositor' else 'native'
-    if old and old['source']==source and old.get('lock_origin')=='generated' and (
+    if old and old['source']==source and old_actual==actual and old.get('lock_origin')=='generated' and (
         old[key]['cargo_lock_sha256']==receipt['cargo_lock_sha256'] and
         old.get('toolkit')==refs['toolkit'] and old.get('framework')==refs['framework']):
         return None
     new = sync.build_metadata(name,old,source,proof,read,refs)
     p.require(new[key]['cargo_lock_sha256']==receipt['cargo_lock_sha256'] and
-              new.get('toolkit')==refs['toolkit'] and new.get('framework')==refs['framework'],
+              new.get('toolkit')==refs['toolkit'] and new.get('framework')==refs['framework'] and
+              p.actual_package_name(name,new)==actual,
               'Generated lock/metadata identity mismatch')
     new['lock_origin']='generated'
     return new
@@ -110,11 +116,14 @@ def database(path):
                 continue
             f = archive.extractfile(member)
             d = p.parse_desc(f.read())
-            name, version, filename, digest = (d[k][0] for k in ('%NAME%','%VERSION%','%FILENAME%','%SHA256SUM%'))
+            actual, version, filename, digest = (d[k][0] for k in ('%NAME%','%VERSION%','%FILENAME%','%SHA256SUM%'))
+            name = p.logical_package_name(actual)
             p.require(name in NAMES and name not in result and FILENAME.fullmatch(filename)
-                      and filename == f'{name}-{version}-x86_64.pkg.tar.zst'
-                      and p.HEX.fullmatch(digest), 'Malformed signed package database')
+                      and filename == f'{actual}-{version}-x86_64.pkg.tar.zst'
+                      and p.HEX.fullmatch(digest), 'Malformed or duplicate signed package database')
             result[name] = {'version':version,'filename':filename,'sha256':digest}
+            if actual != name:
+                result[name]['package_name'] = actual
     p.require('bundle-portal' in result, 'Signed database lost Bundle Portal')
     return result
 
@@ -123,6 +132,13 @@ def fetch_signed(name, folder, verifier, query=''):
     p.fetch('x86_64/'+name+query, folder/name)
     p.fetch('x86_64/'+name+'.sig'+query, folder/(name+'.sig'))
     verifier.verify(folder/name)
+
+
+def check_provenance_entry(name, info, entry):
+    p.require(info['filename']==entry['filename'] and info['sha256']==entry['sha256']
+              and info['version']==entry['version']
+              and p.actual_package_name(name, info)==p.actual_package_name(name, entry),
+              'Signed source catalog differs from database')
 
 
 def fetch_base(folder, verifier, provenance=True):
@@ -142,8 +158,7 @@ def fetch_base(folder, verifier, provenance=True):
                     prior=json.loads((candidate/PROOF).read_text())['packages']
                     p.require(set(prior)==set(db)-{'bundle-portal'},'Signed source catalog differs from database')
                     for name,info in prior.items():
-                        p.require(info['filename']==db[name]['filename'] and info['sha256']==db[name]['sha256'],
-                                  'Signed source catalog differs from database')
+                        check_provenance_entry(name, info, db[name])
                     names.append(PROOF)
                 for name in names:
                     for suffix in ('','.sig'):
@@ -345,7 +360,7 @@ def stage():
                           and (name not in old or filename!=old[name]['filename']), 'Unexpected package build')
                 verify_package(source,name)
                 meta=CATALOG[name]
-                all_info[name]={k:meta[k] for k in ('source','version','toolkit','framework','license_profile','source_kind') if k in meta}
+                all_info[name]={k:meta[k] for k in ('source','version','toolkit','framework','license_profile','source_kind','package_name') if k in meta}
                 all_info[name]['source_checks']={'result':'not-run','policy':'build-only'}
                 info = generated_lock_info(name, filename, meta)
             else:
@@ -359,9 +374,8 @@ def stage():
                 shutil.copyfile(str(source)+'.sig',repo/(filename+'.sig'))
                 if name!='bundle-portal':
                     known=prior[name]
-                    p.require(known['filename']==filename and known['sha256']==old[name]['sha256'],
-                              'Signed provenance differs from signed database')
-                    all_info[name]={k:known[k] for k in ('source','version','toolkit','framework','source_checks','license_profile','source_kind') if k in known}
+                    check_provenance_entry(name, known, old[name])
+                    all_info[name]={k:known[k] for k in ('source','version','toolkit','framework','source_checks','license_profile','source_kind','package_name') if k in known}
                     all_info[name]['version']=old[name]['version']
                     info = generated_lock_info(name, filename, known, prior=True)
                 else:

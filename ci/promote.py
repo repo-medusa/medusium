@@ -52,12 +52,25 @@ def exact_text(path, expected):
             f"Unexpected metadata: {path}")
 
 
+def actual_package_name(name, meta):
+    actual = meta.get("package_name", name)
+    require(actual == name or (name == "lawn-compositor" and actual == "compositor"),
+            "Unexpected actual package identity")
+    return actual
+
+
+def logical_package_name(actual):
+    return "lawn-compositor" if actual == "compositor" else actual
+
+
 def filename(name, catalog=None):
-    return f"{name}-{(PACKAGES if catalog is None else catalog)[name]['version']}-x86_64.pkg.tar.zst"
+    meta = (PACKAGES if catalog is None else catalog)[name]
+    return f"{actual_package_name(name, meta)}-{meta['version']}-x86_64.pkg.tar.zst"
 
 
 def directory(name, catalog=None):
-    return f"{name}-{(PACKAGES if catalog is None else catalog)[name]['version']}"
+    meta = (PACKAGES if catalog is None else catalog)[name]
+    return f"{actual_package_name(name, meta)}-{meta['version']}"
 
 
 def component_for(transition):
@@ -342,7 +355,7 @@ def entries(path, is_files=False, catalog=None):
     for name, files in result.items():
         require("desc" in files and (not is_files or "files" in files), "Incomplete DB entry")
         desc = parse_desc(files["desc"])
-        for k, v in {"%NAME%": name, "%VERSION%": catalog[name]["version"],
+        for k, v in {"%NAME%": actual_package_name(name, catalog[name]), "%VERSION%": catalog[name]["version"],
                      "%ARCH%": "x86_64", "%FILENAME%": filename(name, catalog)}.items():
             require(desc.get(k) == [v], f"Unexpected {k} for {name}")
         require(len(desc.get("%SHA256SUM%", [])) == 1 and
@@ -366,7 +379,7 @@ def verify_package(path, name, catalog=None):
     catalog = PACKAGES if catalog is None else catalog
     require(path.name == filename(name, catalog), "Unexpected package filename")
     info = command("tar", "--zstd", "-xOf", str(path), ".PKGINFO")
-    for key, val in {"pkgname": name, "pkgver": catalog[name]["version"], "arch": "x86_64"}.items():
+    for key, val in {"pkgname": actual_package_name(name, catalog[name]), "pkgver": catalog[name]["version"], "arch": "x86_64"}.items():
         require(re.findall(rf"^{key} = (.*)$", info, re.M) == [val], f"Unexpected {key} in {path}")
     listing = command("tar", "--zstd", "-tf", str(path)).splitlines()
     require(len(listing) == len(set(listing)), "Duplicate tar members")
@@ -722,22 +735,29 @@ def compositor_layout_digest(layout):
     return hashlib.sha256("".join(sorted(layout)).encode()).hexdigest()
 
 
-def compositor_static_digest(hashes):
-    variable = COMPOSITOR_META | COMPOSITOR_ELFS | COMPOSITOR_CATALOGS | set(COMPOSITOR_DESKTOPS) | {COMPOSITOR_FILE_SUMS}
+def compositor_elfs(meta):
+    if actual_package_name("lawn-compositor", meta) == "compositor":
+        return (COMPOSITOR_ELFS - {"usr/bin/lawn-compositor"}) | {"usr/bin/compositor"}
+    return COMPOSITOR_ELFS
+
+
+def compositor_links(meta):
+    if actual_package_name("lawn-compositor", meta) == "compositor":
+        return {**COMPOSITOR_LINKS, "usr/bin/lawn-compositor": "compositor"}
+    return COMPOSITOR_LINKS
+
+
+def compositor_static_digest(hashes, meta=None):
+    variable = COMPOSITOR_META | compositor_elfs(meta or {}) | COMPOSITOR_CATALOGS | set(COMPOSITOR_DESKTOPS) | {COMPOSITOR_FILE_SUMS}
     return compositor_layout_digest(f"{name}\t{digest}\n" for name, digest in hashes.items() if name not in variable)
 
 
-def verify_compositor_package(path, info, meta):
-    # Independent signing admission: real executable envelopes, exact fixed
-    # source bytes, stage digest coverage, scoped symlinks. Never extract or
-    # execute a package on the signer. Layout is pinned from an actual source
-    # stage and may change only with an explicit reviewed policy update.
-    compositor_receipt(meta)
-    policy = meta["compositor"]
+def verify_compositor_pkginfo(info, meta):
+    actual = actual_package_name("lawn-compositor", meta)
     def exact_fields(key, expected):
         actual = re.findall(rf"^{key} = (.*)$", info, re.M)
         require(len(actual) == len(expected) and set(actual) == expected, f"Unexpected compositor {key} metadata")
-    exact_fields("pkgbase", {"lawn-compositor"})
+    exact_fields("pkgbase", {actual})
     exact_fields("depend", COMPOSITOR_DEPENDS)
     exact_fields("license", compositor_license_fields(meta))
     exact_fields("backup", {"etc/pam.d/lawn-auth"})
@@ -748,8 +768,22 @@ def verify_compositor_package(path, info, meta):
         "cutefish-filemanager: external native desktop/file manager"} |
         (COMPOSITOR_VULKAN_OPTDEPENDS if compositor_vulkan(meta) else set()))
     exact_fields("xdata", {"pkgtype=pkg"})
-    for key in ("replaces", "conflict", "provides", "install"):
-        require(not re.search(rf"^{key} =", info, re.M), f"Unexpected compositor {key}")
+    if actual == "compositor":
+        exact_fields("provides", {"lawn-compositor=" + meta["version"].rsplit("-", 1)[0]})
+        exact_fields("conflict", {"lawn-compositor"})
+        exact_fields("replaces", {"lawn-compositor"})
+        exact_fields("install", set())
+    else:
+        for key in ("replaces", "conflict", "provides", "install"):
+            exact_fields(key, set())
+
+
+def verify_compositor_package(path, info, meta):
+    # Independent signing admission: exact profile and payload, never execute it.
+    compositor_receipt(meta)
+    policy = meta["compositor"]
+    verify_compositor_pkginfo(info, meta)
+    expected_elfs, expected_links = compositor_elfs(meta), compositor_links(meta)
     layout, seen, hashes, links, elfs = [], set(), {}, {}, set()
     manifest = None
     total = 0
@@ -769,16 +803,16 @@ def verify_compositor_package(path, info, meta):
                     require(member.mode == 0o755, "Unexpected compositor directory mode")
                     continue
                 if kind == "l":
-                    require(COMPOSITOR_LINKS.get(name) == target and member.mode == 0o777, "Unexpected compositor symlink")
+                    require(expected_links.get(name) == target and member.mode == 0o777, "Unexpected compositor symlink")
                     links[name] = target
                     continue
                 require(member.type in (tarfile.REGTYPE, tarfile.AREGTYPE), "Unexpected compositor special payload")
-                require(member.mode == (0o755 if name in COMPOSITOR_ELFS else 0o644), "Unexpected compositor file mode")
+                require(member.mode == (0o755 if name in expected_elfs else 0o644), "Unexpected compositor file mode")
                 total += member.size
                 require(member.size > 0 and total <= 256 * 1024**2, "Empty or excessive compositor payload")
                 stream = archive.extractfile(member)
                 hasher = hashlib.sha256()
-                if name in COMPOSITOR_ELFS:
+                if name in expected_elfs:
                     header = stream.read(64)
                     verify_native_elf(header, member.size, name)
                     hasher.update(header)
@@ -814,7 +848,7 @@ def verify_compositor_package(path, info, meta):
                     hasher.update(data)
                 hashes[name] = hasher.hexdigest()
         require(process.wait() == 0, "Invalid compositor compressed payload")
-    require(elfs == COMPOSITOR_ELFS and links == COMPOSITOR_LINKS and COMPOSITOR_META <= hashes.keys()
+    require(elfs == expected_elfs and links == expected_links and COMPOSITOR_META <= hashes.keys()
             and COMPOSITOR_CATALOGS <= hashes.keys() and set(COMPOSITOR_DESKTOPS) <= hashes.keys()
             and {"etc/pam.d/lawn-auth", "usr/share/wayland-sessions/lawn.desktop"} <= hashes.keys(),
             "Missing mandatory compositor binaries/metadata/catalogues")
@@ -838,7 +872,7 @@ def verify_compositor_package(path, info, meta):
                         "Obsolete Vulkan notice in GLES-only payload")
     verify_compositor_gpl_notices(hashes, meta)
     require(compositor_layout_digest(layout) == policy["layout_sha256"], "Unexpected compositor package layout")
-    require(compositor_static_digest(hashes) == policy["fixed_payload_sha256"], "Altered fixed compositor assets/notices/PAM/desktop")
+    require(compositor_static_digest(hashes, meta) == policy["fixed_payload_sha256"], "Altered fixed compositor assets/notices/PAM/desktop")
     require(manifest == {name: digest for name, digest in hashes.items()
                         if name not in COMPOSITOR_META and name != COMPOSITOR_FILE_SUMS},
             "Incomplete or altered compositor stage manifest")
@@ -898,7 +932,8 @@ def verify_prior_provenance(repo, db, verifier, obtain=None, catalog=None):
                 and info.get("framework") == catalog[name].get("framework")
                 and info.get("native") == catalog[name].get("native")
                 and info.get("compositor") == catalog[name].get("compositor")
-                and info["filename"] == filename(name, catalog), "Unexpected prior source")
+                and info["filename"] == filename(name, catalog)
+                and actual_package_name(name, info) == actual_package_name(name, catalog[name]), "Unexpected prior source")
         require(set(info["evidence"]) == archive_names(catalog[name]), "Unexpected provenance files")
         for file, digest in info["evidence"].items():
             rel = f"provenance/{name}/{file}"

@@ -1,0 +1,63 @@
+name: Canonical compositor package validation
+on:
+  push:
+    branches: [validation/compositor-package-name]
+permissions:
+  contents: read
+jobs:
+  compositor-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Validate package identity, layout and old lock behavior
+        run: |
+          set -euo pipefail
+          for test in compositor-package-name sync-lawn-main resolved-lock install-build-lock generated-lock-provenance lawn-meta; do
+            python3 "ci/test-$test.py"
+          done
+          bash -n ci/build-lawn-preview.sh
+      - name: Plan exact upstream compositor replacement
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH=ci python3 - <<'PY'
+          import importlib, json
+          from pathlib import Path
+          batch=importlib.import_module('batch-release')
+          name='lawn-compositor'
+          source='b9714f36e6f37321aa4cf3ef6c807664596f99eb'
+          assert batch.p.LAWN[name]['source']==source
+          assert batch.sync.source_has_lock('os-medusa/'+name,source)
+          meta=batch.selected_source_metadata(name,batch.p.LAWN[name],source,None,None)
+          assert meta['package_name']=='compositor'
+          plan=Path('ci/promotion-plan.json')
+          data=json.loads(plan.read_text())
+          data['lawn'][name]=meta
+          plan.write_text(json.dumps(data,indent=2)+'\n')
+          print('Exact source package plan:',meta)
+          PY
+      - name: Build and validate real unsigned Arch compositor package
+        run: |
+          set -euo pipefail
+          mkdir candidate
+          PYTHONPATH=ci python3 - <<'PY'
+          import importlib
+          from pathlib import Path
+          batch=importlib.import_module('batch-release')
+          name='lawn-compositor'
+          filename=batch.compile_package(name,Path('candidate'))
+          assert filename.startswith('compositor-')
+          print('CANONICAL_COMPOSITOR_PACKAGE_PASS',filename,batch.p.sha(Path('candidate')/filename))
+          PY
+      - uses: actions/upload-artifact@v7
+        if: success()
+        with:
+          name: canonical-compositor-validation
+          path: |
+            candidate/
+            ci/promotion-plan.json
+          if-no-files-found: error
