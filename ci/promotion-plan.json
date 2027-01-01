@@ -10,8 +10,8 @@
   },
   "lawn": {
     "lawn-compositor": {
-      "version": "0.1.1.r23.b9714f36e6f3-1",
-      "source": "b9714f36e6f37321aa4cf3ef6c807664596f99eb",
+      "version": "0.1.1.r24.2b5dd96a151d-1",
+      "source": "2b5dd96a151d38ad7b826455032f050ac3227dd1",
       "toolkit": "85f7dcd1fc710a57471da3f6140fc446ff237be4",
       "workflow": ".github/workflows/build-packages.yml",
       "job": "build",
@@ -33,7 +33,7 @@
         "fixed_payload_sha256": "2aef83c49f8da890bdee8897785b785ea758cc144f30f53e06a7506a0b32cc2b"
       },
       "source_checks": {
-        "source": "b9714f36e6f37321aa4cf3ef6c807664596f99eb",
+        "source": "2b5dd96a151d38ad7b826455032f050ac3227dd1",
         "result": "not-run",
         "policy": "build-only"
       },
