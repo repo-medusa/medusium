@@ -33,7 +33,7 @@ PROOF = 'lawn-provenance.json'
 
 
 def selected_source_metadata(name, old, source, snapshot, resolved_root):
-    repo = 'os-medusa/' + name
+    repo = sync.source_repo(name)
     if snapshot is not None:
         record = snapshot.get(name, {})
         p.require(record.get('source') == source and record.get('state') in ('source','generated'),
@@ -85,7 +85,7 @@ def selected_source_metadata(name, old, source, snapshot, resolved_root):
 
 def select_source_snapshot(name, old, snapshot):
     """Keep the resolver's exact snapshot if upstream advanced normally."""
-    repo='os-medusa/'+name
+    repo=sync.source_repo(name)
     head=sync.main_sha(repo)
     if snapshot is None:
         source=head
@@ -257,6 +257,7 @@ def compile_package(name, folder):
         'lawn-compositor': ('build-lawn-preview.sh', []),
         'lawn-shell': ('build-lawn-optional-app.sh', ['lawn-shell']),
         'lawn-auth': ('build-lawn-optional-app.sh', ['lawn-auth']),
+        'lawn-calculator': ('build-lawn-calculator.sh', []),
         META_NAME: ('build-lawn-meta.sh', []),
     }[name]
     filename = package_filename(name)

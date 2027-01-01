@@ -1,0 +1,60 @@
+name: Lawn Calculator Arch package validation
+on:
+  push:
+    branches: [validation/calculator-package]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify package admission and legacy checks
+        run: |
+          set -euo pipefail
+          for test in lawn-calculator lawn-optional-app compositor-package-name sync-lawn-main resolved-lock install-build-lock generated-lock-provenance lawn-meta; do
+            python3 "ci/test-$test.py"
+          done
+          bash -n ci/build-lawn-calculator.sh
+      - name: Select exact Calculator source and archived lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH=ci python3 - <<'PY'
+          import importlib, json
+          from pathlib import Path
+          batch=importlib.import_module('batch-release')
+          name='lawn-calculator'
+          source='5ce1c1d546bb8a08b15eba6cc93a07310888d5a4'
+          repo=batch.sync.source_repo(name)
+          assert batch.sync.source_has_lock(repo,source)
+          candidate=batch.selected_source_metadata(name,batch.p.LAWN.get(name),source,None,None)
+          plan=Path('ci/promotion-plan.json')
+          data=json.loads(plan.read_text());data['lawn'][name]=candidate
+          plan.write_text(json.dumps(data,indent=2)+'\n')
+          print('Exact Calculator plan:',candidate)
+          PY
+      - name: Build unsigned native Calculator Arch package
+        run: |
+          set -euo pipefail
+          mkdir candidate
+          PYTHONPATH=ci python3 - <<'PY'
+          import importlib
+          from pathlib import Path
+          batch=importlib.import_module('batch-release')
+          name='lawn-calculator'
+          filename=batch.compile_package(name,Path('candidate'))
+          print('CALCULATOR_PACKAGE_PASS',filename,batch.p.sha(Path('candidate')/filename))
+          PY
+      - uses: actions/upload-artifact@v7
+        if: success()
+        with:
+          name: lawn-calculator-validation
+          path: |
+            candidate/
+            ci/promotion-plan.json
+          if-no-files-found: error
