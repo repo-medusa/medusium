@@ -13,6 +13,7 @@
 | `lawn-settings` | [os-medusa/lawn-settings](https://github.com/os-medusa/lawn-settings) |
 | `lawn-shell` (экспериментальный, отдельная установка) | [os-medusa/lawn-shell](https://github.com/os-medusa/lawn-shell) |
 | `lawn-auth` (экспериментальный, отдельная установка) | [os-medusa/lawn-auth](https://github.com/os-medusa/lawn-auth) |
+| `lawn-calculator` | [os-medusa/calculator](https://github.com/os-medusa/calculator) |
 
 ## Сборка и публикация
 
@@ -39,7 +40,7 @@ sudo pacman -Syu
 sudo pacman -S lawn-desktop
 ```
 
-Метапакет `lawn-desktop` устанавливает пять текущих пакетов сеанса и не подменяет их бинарники. Дополнительные `lawn-shell` и `lawn-auth` собираются отдельно и не активируют сеанс, экран входа или блокировки автоматически. Пока их штатная интеграция в compositor не готова, используйте существующие Dock, Panel, Launcher и нативный Login/Lock. Наличие экспериментального пакета не означает готовность новой оболочки.
+Метапакет `lawn-desktop` устанавливает пять текущих пакетов сеанса и не подменяет их бинарники. Дополнительные `lawn-shell` и `lawn-auth` собираются отдельно и не активируют сеанс, экран входа или блокировки автоматически. Пока их штатная интеграция в compositor не готова, используйте существующие Dock, Panel, Launcher и нативный Login/Lock. Наличие экспериментального пакета не означает готовность новой оболочки. Lawn Calculator устанавливается отдельно под приложением `ru.medusium.lawn.Calculator`; предыдущий Cutefish Bundle не заменяется.
 
 Пакеты Lawn остаются в разработке; наличие в репозитории не обещает полную аппаратную совместимость. Обычный сеанс Lawn использует GLES; Vulkan доступен отдельным экспериментальным сеансом.
 

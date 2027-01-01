@@ -35,7 +35,7 @@ def head(root):
 
 
 def resolve_package(output,name,source):
-    repo = 'os-medusa/' + name
+    repo = sync.source_repo(name)
     # The signed package pipeline is Linux x86_64; resolve with its exact
     # compiler and preparation steps. No source builds are executed.
     with tempfile.TemporaryDirectory(prefix='lawn-lock-') as tmp:
@@ -63,6 +63,12 @@ def resolve_package(output,name,source):
             sync.require(head(root/'deps/lawn-toolkit')==toolkit,'Wrong prepared Toolkit revision')
             if framework:
                 sync.require(head(root/'deps/lawn-framework')==framework,'Wrong prepared Framework revision')
+        if name==sync.calculator.NAME:
+            prep=(root/'scripts/prepare-native-deps.sh').read_bytes()
+            toolkit=sync.toolkit_from_prepare(prep,r'^toolkit_commit=([0-9a-f]{40})$')
+            env['LAWN_CALCULATOR_TOOLKIT_REV']=toolkit
+            run('bash','scripts/prepare-native-deps.sh',cwd=root,env=env)
+            sync.require(head(root/'deps/lawn-toolkit')==toolkit,'Wrong prepared Calculator Toolkit revision')
         sync.require(not (root/'Cargo.lock').exists() and not (root/'Cargo.lock').is_symlink(),
                      'Source preparation must not independently resolve the release lock')
         run('cargo','+'+RUST,'generate-lockfile',cwd=root,env=env)
@@ -82,7 +88,7 @@ def main():
     status={}
     for name in sync.ORDER:
         try:
-            repo='os-medusa/'+name
+            repo=sync.source_repo(name)
             source=sync.main_sha(repo)
             if sync.source_has_lock(repo,source):
                 status[name]={'source':source,'state':'source'}

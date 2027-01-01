@@ -390,6 +390,9 @@ def verify_package(path, name, catalog=None):
         import lawn_optional_app as optional_apps
         if name in optional_apps.NAMES:
             optional_apps.verify_package(path,info,name,catalog[name],verify_native_elf)
+        elif name == 'lawn-calculator':
+            import lawn_calculator
+            lawn_calculator.verify_package(path,info,catalog[name],verify_native_elf)
         else:
             verify_native_shell(path, info, catalog[name], name)
     if "compositor" in catalog[name]:

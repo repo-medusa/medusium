@@ -22,15 +22,20 @@ import urllib.parse
 
 import promote as p
 import lawn_optional_app as optional_apps
+import lawn_calculator as calculator
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAN_PATH = ROOT / 'ci/promotion-plan.json'
 PLACEHOLDER = 'MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED'
 REV = re.compile(r'[0-9a-f]{40}')
 BASE_SHA = '3de2f30a2c48143ede7656e7aab45684e39734f2f9eb087f4df2c71ac520c594'
-ORDER = ('lawn-launcher', 'lawn-dock', 'lawn-panel', 'lawn-settings', 'lawn-compositor', *optional_apps.NAMES)
+ORDER = ('lawn-launcher', 'lawn-dock', 'lawn-panel', 'lawn-settings', 'lawn-compositor', *optional_apps.NAMES, calculator.NAME)
 SHELL_FLOW = 'build-lawn-shell-preview.yml'
 COMP_FLOW = 'build-lawn-preview.yml'
+
+
+def source_repo(name):
+    return calculator.REPO if name==calculator.NAME else 'os-medusa/'+name
 
 
 def require(ok, why):
@@ -74,7 +79,7 @@ def source_has_lock(repo, source):
 
 
 def next_version(old, source):
-    m = re.fullmatch(r'(0\.1\.[01])\.r([1-9][0-9]*)\.[0-9a-f]{12}-[1-9][0-9]*', old)
+    m = re.fullmatch(r'(0\.1\.[01]|1\.0\.0)\.r([1-9][0-9]*)\.[0-9a-f]{12}-[1-9][0-9]*', old)
     require(m and REV.fullmatch(source), 'Unsupported package version/source format')
     return f'{m[1]}.r{int(m[2])+1}.{source[:12]}-1'
 
@@ -127,7 +132,7 @@ def exact_source_run(repo, source, workflow, events, artifact_names=(), origin=N
 
 
 def source_checks(name, sha):
-    repo = 'os-medusa/' + name
+    repo = source_repo(name)
     if name == 'lawn-compositor':
         a = exact_source_run(repo, sha, 'validate.yml', {'push'}, [f'validation-evidence-{sha}', f'lawn-session-stage-{sha}'])
         b = exact_source_run(repo, sha, 'vulkan-offscreen.yml', {'push'}, [f'vulkan-offscreen-evidence-{sha}'])
@@ -407,7 +412,7 @@ def compositor_package_name(recipe):
 
 
 def optional_app_metadata(name, old, source, proof, read=source_file):
-    repo='os-medusa/'+name
+    repo=source_repo(name)
     own=lambda path:read(repo,source,path)
     manifest=tomllib.loads(own('Cargo.toml').decode())
     require(manifest['package']['name']==name and manifest['package']['license']=='GPL-3.0-only',
@@ -432,11 +437,37 @@ def optional_app_metadata(name, old, source, proof, read=source_file):
     return meta
 
 
+def calculator_metadata(old,source,proof,read=source_file,resolved_refs=None):
+    own=lambda path:read(calculator.REPO,source,path)
+    manifest=tomllib.loads(own('Cargo.toml').decode())
+    require(manifest['package']['name']==calculator.NAME and manifest['package']['version']=='1.0.0'
+            and manifest['package']['license']=='BSD-3-Clause','Unexpected Calculator source identity')
+    prep=own('scripts/prepare-native-deps.sh')
+    selected=resolved_refs['toolkit'] if resolved_refs is not None else None
+    if resolved_refs is not None:
+        require(isinstance(selected,str) and REV.fullmatch(selected) and resolved_refs['framework'] is None,
+                'Invalid Calculator prepared Toolkit receipt')
+    toolkit=toolkit_from_prepare(prep,r'^toolkit_commit=([0-9a-f]{40})$',selected)
+    lock=own('Cargo.lock')
+    calculator.validate_lock(lock)
+    desktop=calculator.desktop_bytes(own(calculator.DESKTOP),{locale:own('po/'+locale+'.po') for locale in calculator.LOCALES})
+    notices={'LICENSE':digest(own('LICENSE')),'lawn-toolkit/LICENSE':digest(read(TOOLKIT_REPO,toolkit,'LICENSE'))}
+    notices.update({n+'/LICENSE':calculator.LICENSE_SHA for n in (*calculator.GPUI_ARCHIVES,'gpui-fast-linux')})
+    meta={'source':source,'version':next_version(old['version'],source) if old else '1.0.0.r1.'+source[:12]+'-1',
+          'toolkit':toolkit,'source_checks':proof,'license_profile':'BSD-3-Clause',
+          'native':{'cargo_lock_sha256':digest(lock),'desktop_sha256':digest(desktop),
+                    'patch_sha256':digest(own(calculator.PATCH)),'gpui_archive_sha256':calculator.LINUX_SHA,
+                    'notices':notices}}
+    calculator.validate(meta)
+    return meta
+
+
 def build_metadata(name, old, source, proof, read=source_file, resolved_refs=None):
+    if name==calculator.NAME: return calculator_metadata(old,source,proof,read,resolved_refs)
     if name in optional_apps.NAMES: return optional_app_metadata(name,old,source,proof,read)
     if name=='lawn-settings': return settings_metadata(old,source,proof,read)
     if name=='lawn-launcher': return launcher_metadata(old,source,proof,read,resolved_refs)
-    repo = 'os-medusa/' + name
+    repo = source_repo(name)
     def own(path): return read(repo, source, path)
     meta = copy.deepcopy(old)
     meta.update(source=source, version=next_version(old['version'], source), build_head=PLACEHOLDER, source_checks=proof)
@@ -621,7 +652,7 @@ def plan_live(retry=False, single=False):
                 emit(pending if build or run else '', publish_run=run, fixed=fixed, base=db_sha if run else '')
             return
         for name in ORDER:
-            old=p.LAWN.get(name); src_repo='os-medusa/'+name
+            old=p.LAWN.get(name); src_repo=source_repo(name)
             source=main_sha(src_repo)
             if old and source==old['source']:
                 continue
@@ -675,7 +706,7 @@ def verify_source(name):
     if 'source_checks' not in meta:
         print('Historical reviewed plan; no new dynamic source evidence')
         return
-    proof=meta['source_checks']; source=meta['source']; repo='os-medusa/'+name
+    proof=meta['source_checks']; source=meta['source']; repo=source_repo(name)
     if p.build_only(meta):
         require(proof == {'source':source,'result':'not-run','policy':'build-only'}, 'Wrong snapshot identity')
         print('SOURCE_QUALIFICATION '+json.dumps(proof,sort_keys=True))
