@@ -236,6 +236,8 @@ def compile_package(name, folder):
         'lawn-panel': ('build-lawn-shell.sh', ['panel']),
         'lawn-settings': ('build-lawn-settings.sh', []),
         'lawn-compositor': ('build-lawn-preview.sh', []),
+        'lawn-shell': ('build-lawn-optional-app.sh', ['lawn-shell']),
+        'lawn-auth': ('build-lawn-optional-app.sh', ['lawn-auth']),
         META_NAME: ('build-lawn-meta.sh', []),
     }[name]
     filename = package_filename(name)

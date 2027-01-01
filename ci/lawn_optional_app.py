@@ -1,0 +1,207 @@
+"""Exact package policy for separately installable Lawn Shell and Auth.
+
+These packages contain no launch unit, session entry, PAM config, privilege
+grant or install hook. The existing compositor/session remains the owner.
+"""
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import tarfile
+import tomllib
+from resolved_lock import require, validate_legacy_lock
+
+NAMES = ('lawn-shell', 'lawn-auth')
+REV = re.compile(r'[0-9a-f]{40}')
+HEX = re.compile(r'[0-9a-f]{64}')
+GPUI_VERSION = '0.1.24'
+OVERLAY = {
+    'gpui-fast': 'f7124dfc2d1ac20f672de5723b8bbe9d13e25e7c099854c80f9e8f9a86324c69',
+    'gpui-fast-linux': '6cc51a31e5e6ced7a24010af692016d99c3748c5aaa00873e6f9179dd94e24ec',
+    'gpui-fast-wgpu': '7df1e27a9689cb0d26b5107473baacd1210dae6ef12913b98f5f253a683731e9',
+}
+OVERLAY_FILES = frozenset({'scripts/prepare-gpui-presentation.py'} |
+                          {f'patches/{c}-{GPUI_VERSION}-presentation.patch' for c in OVERLAY})
+GPUI_LICENSE_SHA = '5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4'
+BASE_LICENSE_SHA = 'd1b0449e5478c574ba4f686c2656df7fe77d66821a61f8b6ed3378a58ed9a811'
+DEPS = frozenset('glibc libgcc wayland libxkbcommon libxkbcommon-x11 libxcb libx11 fontconfig freetype2 libglvnd vulkan-icd-loader icu systemd-libs dbus openssl glib2'.split())
+LICENSES = frozenset({'GPL-3.0-only','BSD-3-Clause','MIT','Apache-2.0'})
+FEATURES = {'lawn-shell':'native-frame-presentation,native-output-inventory,native-locale',
+            'lawn-auth':'ui'}
+TOOLKIT_SOURCE = 'git+https://github.com/os-medusa/lawn-toolkit.git?branch=main#'
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def lock_rows(data):
+    validate_legacy_lock(data)
+    return tomllib.loads(data.decode())['package']
+
+
+def check_canonical_lock(data, toolkit):
+    rows = lock_rows(data)
+    found = [p for p in rows if p['name'] in ('lawn-toolkit','lawn-locale-icu')]
+    require(len(found)==2 and {p['name'] for p in found}=={'lawn-toolkit','lawn-locale-icu'}
+            and all(p.get('source')==TOOLKIT_SOURCE+toolkit for p in found), 'Wrong Toolkit lock identity')
+    for name, checksum in OVERLAY.items():
+        matches = [row for row in rows if row['name']==name and row['version']==GPUI_VERSION]
+        require(len(matches)==1 and matches[0].get('checksum')==checksum
+                and matches[0].get('source')=='registry+https://github.com/rust-lang/crates.io-index',
+                'Unexpected original GPUI archive identity: '+name)
+    base = [row for row in rows if row['name']=='gpui-base']
+    require(len(base)==1 and base[0]['version']=='1.1.0', 'Unexpected GPUI Base identity')
+    return rows
+
+
+def check_overlay_lock(canonical, overlay, toolkit):
+    old_rows=check_canonical_lock(canonical,toolkit)
+    new_rows=lock_rows(overlay)
+    def index(rows):
+        result={(row['name'],row['version']):row for row in rows}
+        require(len(result)==len(rows),'Duplicate package identity')
+        return result
+    before, after = index(old_rows), index(new_rows)
+    require(before.keys()==after.keys(), 'Native overlay changed package/version graph')
+    changed={k for k in before if before[k]!=after[k]}
+    require(changed=={(n,GPUI_VERSION) for n in OVERLAY}, 'Unexpected native overlay lock changes')
+    for key in changed:
+        require(after[key]=={k:v for k,v in before[key].items() if k not in ('source','checksum')},
+                'Unexpected GPUI package dependency change')
+
+
+def depends(name):
+    return frozenset({"glibc","libgcc"}) if name=="lawn-auth" else DEPS
+
+
+def source_notices(name):
+    paths={'LICENSE'}
+    if name=='lawn-shell':
+        paths|={'LICENSES/Cutefish-BSD-3-Clause.txt','LICENSES/Medusa-MIT.txt','SOURCE-NOTICES.md'}
+    return paths
+
+
+def notices(name):
+    return source_notices(name)|{'lawn-toolkit/LICENSE','gpui-base/LICENSE-APACHE'} |{
+        f'{c}/LICENSE' for c in (*OVERLAY,'gpui-fast-platform')}
+
+
+def validate(name, meta):
+    require(name in NAMES and REV.fullmatch(meta['source']) and REV.fullmatch(meta['toolkit']),
+            'Invalid optional Lawn source identity')
+    native=meta['native']
+    required={'cargo_lock_sha256','notices','features'}
+    required.add('overlay_files' if name=='lawn-shell' else 'po_sha256')
+    require(set(native)==required and HEX.fullmatch(native['cargo_lock_sha256'])
+            and native['features']==FEATURES[name], 'Invalid optional Lawn package receipt')
+    require(set(native['notices'])==notices(name) and all(HEX.fullmatch(v) for v in native['notices'].values()),
+            'Unexpected optional Lawn notices')
+    for c in (*OVERLAY,'gpui-fast-platform'):
+        require(native['notices'][f'{c}/LICENSE']==GPUI_LICENSE_SHA, 'Wrong GPUI notice')
+    require(native['notices']['gpui-base/LICENSE-APACHE']==BASE_LICENSE_SHA,'Wrong GPUI Base notice')
+    if name=='lawn-shell':
+        require(set(native['overlay_files'])==OVERLAY_FILES and all(HEX.fullmatch(v) for v in native['overlay_files'].values()), 'Incomplete overlay source receipt')
+    else:
+        require(HEX.fullmatch(native['po_sha256']),'Wrong Auth translation receipt')
+    return native
+
+
+def receipt(name, meta):
+    native=validate(name,meta)
+    fields={'source':meta['source'],'toolkit':meta['toolkit'],'cargo_lock_sha256':native['cargo_lock_sha256'],
+            'features':native['features']}
+    if name=='lawn-shell':
+        fields['overlay_files']=native['overlay_files']
+    else:
+        fields['po_sha256']=native['po_sha256']
+    return (json.dumps(fields,sort_keys=True,indent=2)+'\n').encode()
+
+
+def prepare(name, meta, source, toolkit, work):
+    native=validate(name,meta)
+    canonical=(source/'Cargo.lock').read_bytes()
+    require(digest(canonical)==native['cargo_lock_sha256'],'Wrong selected Cargo.lock')
+    check_canonical_lock(canonical,meta['toolkit'])
+    work.mkdir(parents=True,exist_ok=False)
+    (work/'canonical.Cargo.lock').write_bytes(canonical)
+    if name=='lawn-shell':
+        for relative, expected in native['overlay_files'].items():
+            require(digest((toolkit/relative).read_bytes())==expected, 'Overlay source receipt differs: '+relative)
+        subprocess.run(['python3',str(toolkit/'scripts/prepare-gpui-presentation.py'),str(work/'overlay')],check=True)
+
+
+def verify_package(path, info, name, meta, verify_elf):
+    native=validate(name,meta)
+    def exact(key, expected):
+        rows=re.findall(rf'^{key} = (.*)$',info,re.M)
+        require(len(rows)==len(expected) and set(rows)==set(expected), 'Unexpected package '+key)
+    exact('pkgbase',{name})
+    exact('depend',depends(name))
+    exact('license',LICENSES)
+    for key in ('replaces','conflict','provides','backup','install'):
+        exact(key,set())
+    prefix=f'usr/share/{name}/'
+    notice_prefix=f'usr/share/licenses/{name}/'
+    binary=f'usr/bin/{name}'
+    expected={'.PKGINFO','.BUILDINFO','.MTREE',binary,prefix+'canonical.Cargo.lock',prefix+'build-receipt.json'}|{notice_prefix+n for n in notices(name)}
+    if name=='lawn-shell':
+        expected.add(prefix+'overlay.Cargo.lock')
+    else:
+        expected|={prefix+'po/ru.po','usr/share/locale/ru/LC_MESSAGES/lawn-auth.mo'}
+    directories={str(parent) for item in expected for parent in Path(item).parents if str(parent)!='.'}
+    seen=set();files=set();bodies={};total=0
+    with subprocess.Popen(['zstd','-dc','--',str(path)],stdout=subprocess.PIPE) as process:
+        with tarfile.open(fileobj=process.stdout,mode='r|',ignore_zeros=True) as archive:
+            for member in archive:
+                key=member.name.rstrip('/')
+                require(key not in seen and member.uid==member.gid==0 and not member.pax_headers,'Duplicate or non-root-owned payload')
+                seen.add(key)
+                if member.isdir():
+                    require(key in directories and member.mode==0o755,'Unexpected package directory')
+                    continue
+                require(member.isfile() and key in expected and 0<member.size<=256*1024**2,'Unexpected package file')
+                require(member.mode==(0o755 if key==binary else 0o644),'Unexpected file mode')
+                total+=member.size
+                require(total<=256*1024**2,'Excess package payload')
+                files.add(key)
+                stream=archive.extractfile(member)
+                if key==binary:
+                    verify_elf(stream.read(64),member.size,key)
+                    continue
+                require(member.size<=8*1024**2,'Excess package metadata')
+                body=stream.read()
+                if key.startswith(notice_prefix):
+                    require(digest(body)==native['notices'][key.removeprefix(notice_prefix)],'License/source notice mismatch')
+                elif key.startswith(prefix) or key.endswith('.mo'):
+                    bodies[key]=body
+        require(process.wait()==0,'Invalid package compression')
+    require(files==expected,'Missing package payload')
+    require(bodies[prefix+'build-receipt.json']==receipt(name,meta),'Package receipt mismatch')
+    canonical=bodies[prefix+'canonical.Cargo.lock']
+    require(digest(canonical)==native['cargo_lock_sha256'],'Packaged lock digest mismatch')
+    check_canonical_lock(canonical,meta['toolkit'])
+    if name=='lawn-shell':
+        check_overlay_lock(canonical,bodies[prefix+'overlay.Cargo.lock'],meta['toolkit'])
+    else:
+        require(digest(bodies[prefix+'po/ru.po'])==native['po_sha256'],'Auth translation source mismatch')
+        mo=bodies['usr/share/locale/ru/LC_MESSAGES/lawn-auth.mo']
+        require(mo[:4] in (bytes.fromhex('de120495'),bytes.fromhex('950412de')) and len(mo)>=28,'Invalid Auth gettext catalog')
+
+
+if __name__ == '__main__':
+    import sys
+    action, plan, name, *args=sys.argv[1:]
+    meta=json.loads(Path(plan).read_text())['lawn'][name]
+    validate(name,meta)
+    if action=='prepare':
+        prepare(name,meta,*map(Path,args))
+    elif action=='verify-overlay':
+        check_overlay_lock(Path(args[0]).read_bytes(),Path(args[1]).read_bytes(),meta['toolkit'])
+    elif action=='receipt':
+        sys.stdout.buffer.write(receipt(name,meta))
+    elif action=='pins':
+        print(meta['source'],meta['version'],meta['toolkit'],meta['native']['features'],sep='\n')
+    else:
+        raise SystemExit('Unknown action')

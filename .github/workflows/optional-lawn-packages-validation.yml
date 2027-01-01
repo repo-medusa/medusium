@@ -1,0 +1,82 @@
+name: Optional Lawn Shell and Auth packages
+on:
+  push:
+    branches: [validation/optional-lawn-packages]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: lawn-shell
+            source: 459edcc9c90e56f387f8e293c0a580d6786bb250
+          - package: lawn-auth
+            source: 79d26fe461e04946f0091c1b463a7cfc5187d708
+    env:
+      PACKAGE: ${{ matrix.package }}
+      SOURCE: ${{ matrix.source }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test archive admission without session or credential activation
+        run: |
+          set -euo pipefail
+          for test in lawn-optional-app compositor-package-name sync-lawn-main resolved-lock install-build-lock generated-lock-provenance lawn-meta; do
+            python3 "ci/test-$test.py"
+          done
+          bash -n ci/build-lawn-optional-app.sh
+          bash -n "packaging/$PACKAGE/PKGBUILD"
+      - name: Resolve immutable package plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.101.0 --profile minimal --no-self-update
+          PYTHONPATH=ci python3 - <<'PY'
+          import importlib,json,os
+          from pathlib import Path
+          resolver=importlib.import_module('resolve-lawn-locks')
+          batch=importlib.import_module('batch-release')
+          name,source=os.environ['PACKAGE'],os.environ['SOURCE']
+          root=Path('resolved-locks')
+          root.mkdir()
+          if batch.sync.source_has_lock('os-medusa/'+name,source):
+              snapshot={name:{'state':'source','source':source}}
+          else:
+              receipt=resolver.resolve_package(root,name,source)
+              snapshot={name:{'state':'generated',**receipt}}
+          candidate=batch.selected_source_metadata(name,batch.p.LAWN.get(name),source,snapshot,root)
+          plan=Path('ci/promotion-plan.json')
+          metadata=json.loads(plan.read_text())
+          metadata['lawn'][name]=candidate
+          plan.write_text(json.dumps(metadata,indent=2)+'\n')
+          print('Optional package plan:',candidate)
+          PY
+      - name: Build actual optional Arch package
+        run: |
+          set -euo pipefail
+          mkdir candidate
+          PYTHONPATH=ci python3 - <<'PY'
+          import importlib,os
+          from pathlib import Path
+          batch=importlib.import_module('batch-release')
+          name=os.environ['PACKAGE']
+          filename=batch.compile_package(name,Path('candidate'))
+          info=batch.generated_lock_info(name,filename,batch.CATALOG[name])
+          batch.verify_lock_sidecar(Path('candidate'),info)
+          print('OPTIONAL_LAWN_PACKAGE_PASS',name,filename,batch.p.sha(Path('candidate')/filename))
+          PY
+      - uses: actions/upload-artifact@v7
+        if: success()
+        with:
+          name: optional-${{ matrix.package }}-validation
+          path: |
+            candidate/
+            ci/promotion-plan.json
+            resolved-locks/
+          if-no-files-found: error
