@@ -45,18 +45,18 @@ prepare() {
 build() {
     cd "$srcdir/calculator"
     _env
-    cargo +"$_rust" build --frozen --release --bin lawn-calculator
+    # Cargo reports the build.rs output directory as a structured artifact.
+    # Resolve that exact directory, instead of guessing from hashed build paths.
+    cargo +"$_rust" build --frozen --release --bin lawn-calculator --message-format=json-render-diagnostics > "$srcdir/build-messages.jsonl"
+    python3 "$MEDUSIUM_CI_DIR/lawn_calculator.py" desktop "$MEDUSIUM_CI_DIR/promotion-plan.json" "$srcdir/build-messages.jsonl" "$srcdir/native-calculator.desktop"
 }
 package() {
     _env
     cd "$srcdir/calculator"
     install -Dm755 "$CARGO_TARGET_DIR/release/lawn-calculator" "$pkgdir/usr/bin/$_app"
-    # The exact build.rs output includes PO translations. No executable is
-    # started to obtain it; planner independently hashes the expected bytes.
-    local desktop=("$CARGO_TARGET_DIR"/release/build/lawn-calculator-*/out/"$_app.desktop")
-    [[ ${#desktop[@]} == 1 && -f ${desktop[0]} ]]
-    printf '%s  %s\n' "$_desktop" "${desktop[0]}" | sha256sum -c -
-    install -Dm644 "${desktop[0]}" "$pkgdir/usr/share/applications/$_app.desktop"
+    # Stage exact verified build.rs metadata, never start the executable.
+    printf '%s  %s\n' "$_desktop" "$srcdir/native-calculator.desktop" | sha256sum -c -
+    install -Dm644 "$srcdir/native-calculator.desktop" "$pkgdir/usr/share/applications/$_app.desktop"
     share="$pkgdir/usr/share/$pkgname"; notices="$pkgdir/usr/share/licenses/$pkgname"
     install -Dm644 Cargo.lock "$share/Cargo.lock"
     python3 "$MEDUSIUM_CI_DIR/lawn_calculator.py" receipt "$MEDUSIUM_CI_DIR/promotion-plan.json" > "$share/build-receipt.json"

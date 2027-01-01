@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import importlib,io,struct,subprocess,tarfile,tempfile,unittest
+import importlib,io,json,struct,subprocess,tarfile,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 import lawn_calculator as c
@@ -33,6 +33,31 @@ class CalculatorTests(unittest.TestCase):
         catalogs['ru']='msgid "Calculator"\nmsgstr "Калькулятор"\n'.encode()
         self.assertEqual(c.desktop_bytes(base,catalogs),base+'Name[ru]=Калькулятор\n'.encode())
         with self.assertRaises(RuntimeError):c.desktop_bytes(base.replace(b'ru.medusium.lawn.Calculator',b'other'),catalogs)
+
+    def test_stage_exact_cargo_build_script_artifact(self):
+        desktop=b'[Desktop Entry]\nExec=ru.medusium.lawn.Calculator\n'
+        meta={'source':SOURCE,'toolkit':TOOLKIT,'version':'1.0.0.r1.aaaaaaaaaaaa-1',
+              'native':{'cargo_lock_sha256':c.digest(lock()),'desktop_sha256':c.digest(desktop),
+                        'patch_sha256':'c'*64,'gpui_archive_sha256':c.LINUX_SHA,
+                        'notices':{n:c.LICENSE_SHA for n in c.notices()}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); out=root/'real';out.mkdir()
+            (out/c.DESKTOP).write_bytes(desktop)
+            messages=root/'cargo.jsonl';dest=root/'staged.desktop'
+            print_id='path+file:///build/src/calculator#lawn-calculator@1.0.0'
+            rows=[{'reason':'build-script-executed','package_id':'other#gpui-fast@0.1.24','out_dir':'/not/used'},
+                  {'reason':'build-script-executed','package_id':print_id,'out_dir':str(out)}]
+            def write():
+                messages.write_text(''.join(json.dumps(row)+'\n' for row in rows))
+            write();c.stage_desktop(meta,messages,dest)
+            self.assertEqual(dest.read_bytes(),desktop)
+            (out/c.DESKTOP).write_bytes(b'forged')
+            with self.assertRaises(RuntimeError):c.stage_desktop(meta,messages,dest)
+            (out/c.DESKTOP).write_bytes(desktop)
+            other=root/'other';other.mkdir();(other/c.DESKTOP).write_bytes(desktop)
+            rows.append({'reason':'build-script-executed','package_id':print_id,'out_dir':str(other)})
+            write()
+            with self.assertRaises(RuntimeError):c.stage_desktop(meta,messages,dest)
 
     def test_archive_identity_and_no_legacy_alias(self):
         desktop=b'[Desktop Entry]\nExec=ru.medusium.lawn.Calculator\n'

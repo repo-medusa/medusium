@@ -93,6 +93,26 @@ def receipt(meta):
                          'gpui_archive_sha256':n['gpui_archive_sha256']},sort_keys=True,indent=2)+'\n').encode()
 
 
+def stage_desktop(meta, messages, dest):
+    """Select the actual Calculator build-script artifact; no GUI execution."""
+    n=validate(meta)
+    candidates=set()
+    with messages.open() as stream:
+        for line in stream:
+            row=json.loads(line)
+            if row.get('reason')=='build-script-executed':
+                package=row.get('package_id','')
+                # Cargo's current ID form: path+file:///.../calculator#lawn-calculator@1.0.0
+                if package.endswith('#lawn-calculator@1.0.0'):
+                    output=Path(row['out_dir'])/DESKTOP
+                    require(output.is_file() and not output.is_symlink(),'Missing Calculator desktop output')
+                    candidates.add(output)
+    require(len(candidates)==1,'Ambiguous or missing Calculator build-script desktop artifact')
+    data=candidates.pop().read_bytes()
+    require(digest(data)==n['desktop_sha256'],'Calculator build-script desktop differs from independently derived source')
+    dest.write_bytes(data)
+
+
 def verify_package(path, info, meta, verify_elf):
     n=validate(meta)
     def exact(key,expected):
@@ -140,12 +160,14 @@ def verify_package(path, info, meta, verify_elf):
 
 if __name__=='__main__':
     import sys
-    action,plan=sys.argv[1:3]
+    action,plan,*args=sys.argv[1:]
     meta=json.loads(Path(plan).read_text())['lawn'][NAME]
     n=validate(meta)
     if action=='pins':
         print(meta['source'],meta['version'],meta['toolkit'],n['patch_sha256'],n['gpui_archive_sha256'],n['desktop_sha256'],sep='\n')
     elif action=='receipt':
         sys.stdout.buffer.write(receipt(meta))
+    elif action=='desktop':
+        stage_desktop(meta,Path(args[0]),Path(args[1]))
     else:
         raise SystemExit('Unknown action')
