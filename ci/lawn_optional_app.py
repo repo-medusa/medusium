@@ -44,8 +44,10 @@ def lock_rows(data):
 def check_canonical_lock(data, toolkit):
     rows = lock_rows(data)
     found = [p for p in rows if p['name'] in ('lawn-toolkit','lawn-locale-icu')]
+    sources={p.get('source') for p in found}
+    allowed={TOOLKIT_SOURCE+toolkit,TOOLKIT_SOURCE.replace('.git?','?')+toolkit}
     require(len(found)==2 and {p['name'] for p in found}=={'lawn-toolkit','lawn-locale-icu'}
-            and all(p.get('source')==TOOLKIT_SOURCE+toolkit for p in found), 'Wrong Toolkit lock identity')
+            and len(sources)==1 and sources<=allowed, 'Wrong Toolkit lock identity')
     for name, checksum in OVERLAY.items():
         matches = [row for row in rows if row['name']==name and row['version']==GPUI_VERSION]
         require(len(matches)==1 and matches[0].get('checksum')==checksum

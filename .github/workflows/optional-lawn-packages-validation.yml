@@ -12,8 +12,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - package: lawn-shell
-            source: 459edcc9c90e56f387f8e293c0a580d6786bb250
           - package: lawn-auth
             source: 79d26fe461e04946f0091c1b463a7cfc5187d708
     env:

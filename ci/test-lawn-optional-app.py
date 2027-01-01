@@ -40,6 +40,9 @@ class AppTests(unittest.TestCase):
 
     def test_overlay_only_three_source_identities_change(self):
         app.check_overlay_lock(lock(),lock(True),TOOLKIT)
+        app.check_canonical_lock(lock().replace(b'lawn-toolkit.git?',b'lawn-toolkit?'),TOOLKIT)
+        with self.assertRaises(RuntimeError):
+            app.check_canonical_lock(lock().replace(b'lawn-toolkit.git?',b'lawn-toolkit?',1),TOOLKIT)
         with self.assertRaises(RuntimeError):
             app.check_overlay_lock(lock(),lock(),TOOLKIT)
         with self.assertRaises(RuntimeError):
