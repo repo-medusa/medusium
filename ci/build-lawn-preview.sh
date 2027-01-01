@@ -27,6 +27,7 @@ assert re.fullmatch(r"0\.1\.1\.r[1-9][0-9]*\." + sys.argv[1][:12] + r"-[1-9][0-9
 print(version)
 PYVERSION
 )
+pkgname=$(PYTHONPATH=/src/ci python3 -B -c 'import promote as p; print(p.actual_package_name("lawn-compositor", p.LAWN["lawn-compositor"]))')
 pkg-config --atleast-version=1.23 wayland-server
 pkg-config --atleast-version=1.23 libinput
 pkg-config --exists icu-uc
@@ -115,15 +116,15 @@ PYRECIPE
     makepkg --noconfirm --cleanbuild --clean --log --nocheck
     makepkg --printsrcinfo > .SRCINFO
 ' -- "$source_url" "$source_commit" "$version"
-mapfile -t packages < <(find /build/recipe -maxdepth 1 -type f -name 'lawn-compositor-*.pkg.tar.zst')
+mapfile -t packages < <(find /build/recipe -maxdepth 1 -type f -name "$pkgname-*.pkg.tar.zst")
 [[ ${#packages[@]} == 1 ]]
 pkg=${packages[0]}
-expected="lawn-compositor-$version-x86_64.pkg.tar.zst"
+expected="$pkgname-$version-x86_64.pkg.tar.zst"
 [[ $(basename "$pkg") == "$expected" ]]
 # Verify the finished pacman archive, not only the upstream stage.
 mkdir /unpacked
 bsdtar -xf "$pkg" -C /unpacked
-grep -qx 'pkgname = lawn-compositor' /unpacked/.PKGINFO
+grep -qx "pkgname = $pkgname" /unpacked/.PKGINFO
 grep -qx "pkgver = $version" /unpacked/.PKGINFO
 # Independent publisher's structural, fixed-source and content checks also
 # run in this unsigned lane before the artifact leaves the build worker.
@@ -136,7 +137,7 @@ PYCHECK
 grep -qx 'arch = x86_64' /unpacked/.PKGINFO
 # The actual compositor must not acquire a mandatory Vulkan loader link.
 # Verify the archive's ELF, never install these files into the build host.
-if readelf -d /unpacked/usr/bin/lawn-compositor | grep -E 'NEEDED.*libvulkan'; then
+if readelf -d "/unpacked/usr/bin/$pkgname" | grep -E 'NEEDED.*libvulkan'; then
     echo "Unexpected mandatory Vulkan loader dependency" >&2
     exit 1
 fi

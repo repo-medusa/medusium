@@ -368,16 +368,23 @@ def compositor_snapshot_payload(meta):
         if p.compositor_vulkan(meta):
             for _, (filename, checksum) in p.COMPOSITOR_VULKAN_NOTICES.items():
                 hashes[license_dir+filename] = checksum
-        links.update({k:v for k,v in p.COMPOSITOR_LINKS.items() if not k.startswith(share+'shell/')})
-        require(links == p.COMPOSITOR_LINKS, 'Unexpected compositor symlink layout')
-        files = set(hashes) | p.COMPOSITOR_META | p.COMPOSITOR_ELFS | p.COMPOSITOR_CATALOGS | set(p.COMPOSITOR_DESKTOPS) | {p.COMPOSITOR_FILE_SUMS}
+        links.update({k:v for k,v in p.compositor_links(meta).items() if not k.startswith(share+'shell/')})
+        require(links == p.compositor_links(meta), 'Unexpected compositor symlink layout')
+        files = set(hashes) | p.COMPOSITOR_META | p.compositor_elfs(meta) | p.COMPOSITOR_CATALOGS | set(p.COMPOSITOR_DESKTOPS) | {p.COMPOSITOR_FILE_SUMS}
         for name in files | set(links) | directories:
             directories.update(str(parent) for parent in Path(name).parents if str(parent) != '.')
         rows = [f'{name}\td\t0755\t\n' for name in directories]
-        rows += [f'{name}\tf\t{"0755" if name in p.COMPOSITOR_ELFS else "0644"}\t\n' for name in files]
+        rows += [f'{name}\tf\t{"0755" if name in p.compositor_elfs(meta) else "0644"}\t\n' for name in files]
         rows += [f'{name}\tl\t0777\t{target}\n' for name,target in links.items()]
         meta['compositor']['layout_sha256'] = p.compositor_layout_digest(rows)
-        meta['compositor']['fixed_payload_sha256'] = p.compositor_static_digest(hashes)
+        meta['compositor']['fixed_payload_sha256'] = p.compositor_static_digest(hashes, meta)
+
+
+def compositor_package_name(recipe):
+    names = re.findall(r'^pkgname=(.*)$', recipe.decode(), re.M)
+    require(len(names) == 1 and names[0] in ('lawn-compositor', 'compositor'),
+            'Unsupported compositor package name')
+    return names[0]
 
 
 def build_metadata(name, old, source, proof, read=source_file, resolved_refs=None):
@@ -389,6 +396,12 @@ def build_metadata(name, old, source, proof, read=source_file, resolved_refs=Non
     meta.update(source=source, version=next_version(old['version'], source), build_head=PLACEHOLDER, source_checks=proof)
     if name == 'lawn-compositor':
         manifest = tomllib.loads(own('Cargo.toml').decode())
+        actual = compositor_package_name(own('packaging/arch/PKGBUILD'))
+        require(p.actual_package_name(name, old) != 'compositor' or actual == 'compositor',
+                'Refusing compositor package name reversal')
+        meta.pop('package_name', None)
+        if actual == 'compositor':
+            meta['package_name'] = actual
         license_id = manifest['package']['license']
         if 'vulkan' not in manifest.get('features', {}):
             require('ash' not in manifest.get('dependencies', {}), 'GLES-only main still has direct Vulkan dependency')
