@@ -10,8 +10,8 @@
   },
   "lawn": {
     "lawn-compositor": {
-      "version": "0.1.1.r20.384f24991a75-1",
-      "source": "384f24991a75d17f6428cd6e7796ddfe544499a7",
+      "version": "0.1.1.r21.e9f265ae30cc-1",
+      "source": "e9f265ae30cc91e487c2ba5a59650f74b61fe519",
       "toolkit": "85f7dcd1fc710a57471da3f6140fc446ff237be4",
       "workflow": ".github/workflows/build-packages.yml",
       "job": "build",
@@ -19,21 +19,21 @@
       "artifact": "lawn-compositor-preview-x86_64",
       "compositor": {
         "profile": "gles-only",
-        "recipe_sha256": "47b332b4383b8a124d553b03bf979c40c99064771c4a3cb5015f0b4deb350d7e",
-        "cargo_lock_sha256": "ef0539f92a1a6dee844b1f72f70cf2f5bd4584254fd42da7ceb528e3213808a2",
-        "stage_script_sha256": "ce8e9c89488e18594fe2b29ddcea4a0d2dd731b46f3cb134e03370678a59a22f",
-        "verify_stage_sha256": "2100a7d6f0882b417d9f2012ecc3df17ccd20d366e8437a9b3b0c93d1f0b9c30",
+        "recipe_sha256": "934a6f6fc31897d637d759a73de148d8d0fa13e204830fe29a3e95221565796e",
+        "cargo_lock_sha256": "ec3adfb93fe2410b7bbb4e4742210a5a08a06395e786bdd533603517b6fd46a3",
+        "stage_script_sha256": "2141e121c5dc0ed9b646380f0b91943a0e1a57dbfe0cbc7c22f6261b8d7601f5",
+        "verify_stage_sha256": "8b77016c94508c6d69da93f30441e30f23312392a0a1eeff97022be59353ebef",
         "reference_assets_sha256": "21de324c5ce3677e1d7e0b62f427654d44f11acc89d855ec2a535b041f9df80e",
-        "install_manifest_sha256": "bda244e90022939109f3cad113131e741f2c0314f7a74ee044e81a428dbe33b4",
-        "cargo_manifest_sha256": "126c77820fae2bf73a6b57de4ec3e6d022f314c69f902c5f45ac0f530d1096d1",
+        "install_manifest_sha256": "e30617f4a1ca77293fa7c4e15365f6acfdc6604bc646fb387dbe79c117ef3b53",
+        "cargo_manifest_sha256": "e25bbbe0668ab90cf4317bcccc548c09152d65d7102e8778a1469d27fa200b10",
         "session_desktop_sha256": "13f8a0f5697d311ce793a9c0ebf7efbcf1e2b93d87942b032bab8f576dd24802",
         "session_desktop_validator_sha256": "7fa80eab020ea6976c9235cfaa4830b08782e350c9f13ee793659cfb7cf6f0e6",
-        "renderer_profile_verifier_sha256": "80b9ce846421b7c3deaf90a9053047239a3fb75b5c505272ee76796c4b74de29",
-        "layout_sha256": "3a1e9e0c0aedba70469be9d943786c1bcffacd9bd3aa53f6c4a50b214ce681fd",
-        "fixed_payload_sha256": "cd5bdb113dc3168ac9e1971f434a5290ee5ee9ec3190fdde0dda17c1b26c6b61"
+        "renderer_profile_verifier_sha256": "10b5980d1653e68272d643d000046442b7f9225d5f2431c416a81904f10d2541",
+        "layout_sha256": "cda79486f35d3c825e90006829c5855c3228ec5ddcb8057b5f7692cb4de63487",
+        "fixed_payload_sha256": "2aef83c49f8da890bdee8897785b785ea758cc144f30f53e06a7506a0b32cc2b"
       },
       "source_checks": {
-        "source": "384f24991a75d17f6428cd6e7796ddfe544499a7",
+        "source": "e9f265ae30cc91e487c2ba5a59650f74b61fe519",
         "result": "not-run",
         "policy": "build-only"
       },
