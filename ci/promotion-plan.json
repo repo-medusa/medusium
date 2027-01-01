@@ -10,7 +10,7 @@
   },
   "lawn": {
     "lawn-compositor": {
-      "version": "0.1.1.r22.b9714f36e6f3-1",
+      "version": "0.1.1.r23.b9714f36e6f3-1",
       "source": "b9714f36e6f37321aa4cf3ef6c807664596f99eb",
       "toolkit": "85f7dcd1fc710a57471da3f6140fc446ff237be4",
       "workflow": ".github/workflows/build-packages.yml",
@@ -29,7 +29,7 @@
         "session_desktop_sha256": "13f8a0f5697d311ce793a9c0ebf7efbcf1e2b93d87942b032bab8f576dd24802",
         "session_desktop_validator_sha256": "7fa80eab020ea6976c9235cfaa4830b08782e350c9f13ee793659cfb7cf6f0e6",
         "renderer_profile_verifier_sha256": "10b5980d1653e68272d643d000046442b7f9225d5f2431c416a81904f10d2541",
-        "layout_sha256": "cda79486f35d3c825e90006829c5855c3228ec5ddcb8057b5f7692cb4de63487",
+        "layout_sha256": "8e824083f624a637084b419258ed0b4a3224e0431f502d68becc66f17f98ca31",
         "fixed_payload_sha256": "2aef83c49f8da890bdee8897785b785ea758cc144f30f53e06a7506a0b32cc2b"
       },
       "source_checks": {
@@ -38,7 +38,8 @@
         "policy": "build-only"
       },
       "integrated": true,
-      "license_profile": "GPL-3.0-only"
+      "license_profile": "GPL-3.0-only",
+      "package_name": "compositor"
     },
     "lawn-dock": {
       "version": "0.1.0.r10.c4d265cf2b80-1",
