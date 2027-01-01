@@ -16,6 +16,7 @@ import time
 import uuid
 
 import promote as p
+from resolved_lock import read_generated_lock, read_lock_file
 sync = importlib.import_module("sync-lawn-main")
 ROOT = Path(__file__).resolve().parent.parent
 KEY = ROOT / 'ci/medusium-key.asc'
@@ -31,26 +32,66 @@ FILENAME = re.compile(r'[a-z0-9.-]+-x86_64\.pkg\.tar\.zst')
 PROOF = 'lawn-provenance.json'
 
 
+def selected_source_metadata(name, old, source, snapshot, resolved_root):
+    repo = 'os-medusa/' + name
+    if snapshot is not None:
+        record = snapshot.get(name, {})
+        p.require(record.get('source') == source and record.get('state') in ('source','generated'),
+                  'Dependency resolution is incomplete or source main advanced')
+    else:
+        record = {'state':'source'}
+    tracked = sync.source_has_lock(repo, source)
+    p.require(tracked == (record['state']=='source'), 'Resolved lock origin differs from exact source tree')
+    proof = {'source': source, 'result': 'not-run', 'policy': 'build-only'}
+    if tracked:
+        if old and old['source'] == source:
+            return None
+        new = sync.build_metadata(name, old, source, proof)
+        new.pop('lock_origin',None)
+        return new
+    p.require(snapshot is not None and record['state']=='generated', 'No generated lock receipt')
+    refs = {k:record[k] for k in ('toolkit','framework')}
+    receipt,data = read_generated_lock(resolved_root,name,source,**refs,
+                                       expected_sha256=record['cargo_lock_sha256'])
+    def read(r,sha,path):
+        if (r,sha,path)==(repo,source,'Cargo.lock'):
+            return data
+        return sync.source_file(r,sha,path)
+    key = 'compositor' if name == 'lawn-compositor' else 'native'
+    if old and old['source']==source and old.get('lock_origin')=='generated' and (
+        old[key]['cargo_lock_sha256']==receipt['cargo_lock_sha256'] and
+        old.get('toolkit')==refs['toolkit'] and old.get('framework')==refs['framework']):
+        return None
+    new = sync.build_metadata(name,old,source,proof,read,refs)
+    p.require(new[key]['cargo_lock_sha256']==receipt['cargo_lock_sha256'] and
+              new.get('toolkit')==refs['toolkit'] and new.get('framework')==refs['framework'],
+              'Generated lock/metadata identity mismatch')
+    new['lock_origin']='generated'
+    return new
+
+
 def plan():
     result = copy.deepcopy(p.PLAN)
     failed = False
+    resolved_root=Path('resolved-locks')
+    snapshot_path=resolved_root/'snapshot.json'
+    snapshot=json.loads(snapshot_path.read_text()) if snapshot_path.is_file() else None
     for name in sync.ORDER:
         try:
             old = p.LAWN.get(name)
             source = sync.main_sha('os-medusa/' + name)
-            if old and old['source'] == source:
-                continue
-            if old:
+            if old and old['source'] != source:
                 ancestry = sync.gh('os-medusa/' + name, f'compare/{old["source"]}...{source}?per_page=1')
                 p.require(ancestry.get('status') == 'ahead' and ancestry.get('behind_by') == 0,
                           'Source main is not a fast-forward')
-            proof = {'source': source, 'result': 'not-run', 'policy': 'build-only'}
-            new = sync.build_metadata(name, old, source, proof)
+            new = selected_source_metadata(name,old,source,snapshot,resolved_root)
+            if new is None:
+                continue
             new.update(workflow='.github/workflows/build-packages.yml', job='build', integrated=True)
             result['lawn'][name] = new
             if name == 'lawn-compositor':
                 (ROOT/'packaging/lawn-compositor/source-revision').write_text(source+'\n')
-                (ROOT/'packaging/lawn-compositor/source-qualification.json').write_text(json.dumps(proof,indent=2)+'\n')
+                (ROOT/'packaging/lawn-compositor/source-qualification.json').write_text(json.dumps(new['source_checks'],indent=2)+'\n')
             print(f'{name}: {source[:12]} -> {new["version"]}', flush=True)
         except Exception as error:
             failed = True
@@ -148,6 +189,31 @@ def require_newer(name, desired, previous):
         p.require(gen(desired) > gen(previous), 'Refusing package downgrade')
 
 
+def generated_lock_info(name, filename, meta, *, prior=False):
+    """Return the signed/hash-bound sidecar receipt without changing old packages."""
+    origin = meta.get('lock_origin', 'source')
+    p.require(origin in ('source', 'generated'), 'Unknown lock origin')
+    if origin == 'source':
+        p.require('lock_filename' not in meta and 'cargo_lock_sha256' not in meta,
+                  'Unexpected generated lock receipt for source-locked package')
+        return {}
+    p.require(name in sync.ORDER and FILENAME.fullmatch(filename), 'Unexpected lock sidecar owner')
+    lock_filename = filename + '.Cargo.lock'
+    if prior:
+        digest = meta.get('cargo_lock_sha256', '')
+        p.require(meta.get('lock_filename') == lock_filename, 'Signed lock filename differs from package')
+    else:
+        digest = meta['compositor' if name == 'lawn-compositor' else 'native']['cargo_lock_sha256']
+    p.require(isinstance(digest, str) and p.HEX.fullmatch(digest), 'Invalid generated lock digest')
+    return {'lock_origin': 'generated', 'lock_filename': lock_filename, 'cargo_lock_sha256': digest}
+
+
+def verify_lock_sidecar(folder, info):
+    if not info:
+        return
+    read_lock_file(folder / info['lock_filename'], info['cargo_lock_sha256'])
+
+
 def compile_package(name, folder):
     script, args = {
         'lawn-launcher': ('build-lawn-launcher.sh', []),
@@ -157,14 +223,30 @@ def compile_package(name, folder):
         'lawn-compositor': ('build-lawn-preview.sh', []),
         META_NAME: ('build-lawn-meta.sh', []),
     }[name]
-    subprocess.run(['docker','run','--rm','-v',f'{ROOT}/packaging:/src/packaging:ro',
-                    '-v',f'{ROOT}/ci:/src/ci:ro','-v',f'{folder.resolve()}:/out',
-                    'archlinux:base','bash','/src/ci/'+script,*args],check=True)
     filename = package_filename(name)
+    meta = CATALOG[name]
+    info = generated_lock_info(name, filename, meta)
+    with tempfile.TemporaryDirectory() as tmp:
+        extra = []
+        if info:
+            _, data = read_generated_lock(Path('resolved-locks'), name, meta['source'],
+                                          toolkit=meta.get('toolkit'), framework=meta.get('framework'),
+                                          expected_sha256=info['cargo_lock_sha256'])
+            build_lock = Path(tmp) / 'Cargo.lock'
+            build_lock.write_bytes(data)
+            extra = ['-v', f'{build_lock}:/resolved/Cargo.lock:ro',
+                     '-e', 'MEDUSIUM_RESOLVED_LOCK=/resolved/Cargo.lock']
+        subprocess.run(['docker','run','--rm','-v',f'{ROOT}/packaging:/src/packaging:ro',
+                        '-v',f'{ROOT}/ci:/src/ci:ro','-v',f'{folder.resolve()}:/out',
+                        *extra,'archlinux:base','bash','/src/ci/'+script,*args],check=True)
+        if info:
+            shutil.copyfile(build_lock, folder/info['lock_filename'])
     p.require([x.name for x in folder.glob('*.pkg.tar.zst')] == [filename], 'Wrong built package')
     verify_package(folder/filename, name)
+    verify_lock_sidecar(folder, info)
+    keep = {filename} | ({info['lock_filename']} if info else set())
     for child in folder.iterdir():
-        if child.name != filename:
+        if child.name not in keep:
             if child.is_dir(): shutil.rmtree(child)
             else: child.unlink()
     return filename
@@ -178,6 +260,7 @@ def build():
     verifier=p.Verifier(KEY)
     try:
         old=fetch_base(base,verifier)
+        prior=json.loads((base/PROOF).read_text())['packages']
         status={}
         for name in NAMES:
             print(f'::group::{name}',flush=True)
@@ -205,6 +288,11 @@ def build():
                 filename=previous['filename']
                 fetch_signed(filename,folder,verifier)
                 validate_cached(folder,previous,verifier)
+                if name != 'bundle-portal':
+                    info = generated_lock_info(name, filename, prior[name], prior=True)
+                    if info:
+                        p.fetch('x86_64/'+info['lock_filename'], folder/info['lock_filename'])
+                        verify_lock_sidecar(folder, info)
                 state='cached' if desired and filename==package_filename(name) else 'fallback'
             if name=='bundle-portal':
                 p.require(state=='cached','Bundle Portal must retain its pinned release')
@@ -259,6 +347,7 @@ def stage():
                 meta=CATALOG[name]
                 all_info[name]={k:meta[k] for k in ('source','version','toolkit','framework','license_profile','source_kind') if k in meta}
                 all_info[name]['source_checks']={'result':'not-run','policy':'build-only'}
+                info = generated_lock_info(name, filename, meta)
             else:
                 p.require(state in ('cached','fallback') and name in old
                           and filename==old[name]['filename'],'Wrong signed cache/fallback')
@@ -274,9 +363,11 @@ def stage():
                               'Signed provenance differs from signed database')
                     all_info[name]={k:known[k] for k in ('source','version','toolkit','framework','source_checks','license_profile','source_kind') if k in known}
                     all_info[name]['version']=old[name]['version']
+                    info = generated_lock_info(name, filename, known, prior=True)
                 else:
                     p.check_sha(source,p.PLAN['bundle']['sha256'])
                     p.check_sha(Path(str(source)+'.sig'),p.PLAN['bundle']['signature_sha256'])
+                    info = {}
             if state=='fallback':
                 complete=False
             shutil.copyfile(source,repo/filename)
@@ -284,6 +375,11 @@ def stage():
             sums.append(f'{digest}  {filename}\n')
             if name!='bundle-portal':
                 all_info[name].update(filename=filename,sha256=digest)
+                if info:
+                    verify_lock_sidecar(incoming/name, info)
+                    shutil.copyfile(incoming/name/info['lock_filename'], repo/info['lock_filename'])
+                    sums.append(f"{info['cargo_lock_sha256']}  {info['lock_filename']}\n")
+                    all_info[name].update(info)
             print(f'{name}: {state} {filename}')
         for source,destination in ((KEY,site/'medusium-key.asc'),(ROOT/'install.sh',site/'install.sh'),
                                    (ROOT/'ci/index.html',site/'index.html')):

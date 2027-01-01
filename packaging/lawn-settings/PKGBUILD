@@ -35,9 +35,10 @@ prepare() {
     [[ $(git -C "$srcdir/lawn-toolkit" rev-parse HEAD) == "$_toolkit" ]]
     [[ $(git -C "$srcdir/lawn-framework" rev-parse HEAD) == "$_framework" ]]
     cd "$srcdir/lawn-settings"
-    printf '%s  Cargo.lock\n%s  ru.medusium.lawn.Settings.desktop\n' "$_lock" "$_desktop" | sha256sum -c -
+    printf '%s  ru.medusium.lawn.Settings.desktop\n' "$_desktop" | sha256sum -c -
     _env
     rustup toolchain install "$_rust" --profile minimal --no-self-update
+    python3 "$MEDUSIUM_CI_DIR/install-build-lock.py" "$MEDUSIUM_CI_DIR/promotion-plan.json" "$pkgname" Cargo.lock
     cargo +"$_rust" fetch --locked
 }
 build() {

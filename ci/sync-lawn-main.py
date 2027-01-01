@@ -56,6 +56,22 @@ def source_file(repo, sha, path):
     return data
 
 
+def source_has_lock(repo, source):
+    """Check the exact commit tree, never conflate API errors with absent lock."""
+    require(REV.fullmatch(source), 'Invalid source commit')
+    tree = gh(repo, 'git/commits/' + source)['tree']['sha']
+    require(REV.fullmatch(tree), 'Malformed source tree identity')
+    result = gh(repo, 'git/trees/' + tree)
+    require(result.get('sha') == tree and result.get('truncated') is False, 'Incomplete source tree')
+    matches = [item for item in result['tree'] if item['path'] == 'Cargo.lock']
+    require(len(matches) <= 1, 'Ambiguous Cargo.lock source entry')
+    if not matches:
+        return False
+    entry = matches[0]
+    require(entry['type'] == 'blob' and entry['mode'] in ('100644','100755'), 'Invalid Cargo.lock source entry')
+    return True
+
+
 def next_version(old, source):
     m = re.fullmatch(r'(0\.1\.[01])\.r([1-9][0-9]*)\.[0-9a-f]{12}-[1-9][0-9]*', old)
     require(m and REV.fullmatch(source), 'Unsupported package version/source format')
@@ -153,6 +169,18 @@ def toolkit_from_prepare(prep, legacy_pin):
     return get_one(legacy_pin, prep, 'Toolkit')
 
 
+FRAMEWORK_REPO = 'os-medusa/lawn-framework'
+
+
+def framework_from_prepare(prep):
+    """Same explicit main snapshot policy as the existing Toolkit path checkout."""
+    markers = re.findall(r'^framework_ref=(.*)$', prep.decode(), re.M)
+    if markers:
+        require(markers == ['refs/heads/main'], 'Unexpected Framework source branch')
+        return main_sha(FRAMEWORK_REPO)
+    return get_one(r'^framework=([0-9a-f]{40})$',prep,'Framework')
+
+
 def git_dependency_revision(dep, packages, name, repo):
     """Support explicit main plus Cargo.lock, and historical rev pins.
 
@@ -206,12 +234,14 @@ def selection_notice(packages, own, read):
     return {p.LAUNCHER_SELECTION_NOTICE: notice}
 
 
-def launcher_metadata(old, source, proof, read=source_file):
+def launcher_metadata(old, source, proof, read=source_file, resolved_refs=None):
     import tomllib
     repo='os-medusa/lawn-launcher'
     own=lambda path:read(repo,source,path)
     prep=own('scripts/prepare-deps.sh')
     toolkit=toolkit_from_prepare(prep, r'^revision=([0-9a-f]{40})$')
+    if resolved_refs is not None:
+        require(resolved_refs['toolkit']==toolkit and resolved_refs['framework'] is None, 'Launcher prepared dependency changed during resolution')
     tree=gh(TOOLKIT_REPO,'git/commits/'+toolkit)['tree']['sha']
     require(REV.fullmatch(tree),'Malformed Launcher Toolkit tree')
     if not re.search(r'^toolkit_ref=',prep.decode(),re.M):
@@ -350,9 +380,9 @@ def compositor_snapshot_payload(meta):
         meta['compositor']['fixed_payload_sha256'] = p.compositor_static_digest(hashes)
 
 
-def build_metadata(name, old, source, proof, read=source_file):
+def build_metadata(name, old, source, proof, read=source_file, resolved_refs=None):
     if name=='lawn-settings': return settings_metadata(old,source,proof,read)
-    if name=='lawn-launcher': return launcher_metadata(old,source,proof,read)
+    if name=='lawn-launcher': return launcher_metadata(old,source,proof,read,resolved_refs)
     repo = 'os-medusa/' + name
     def own(path): return read(repo, source, path)
     meta = copy.deepcopy(old)
@@ -388,7 +418,10 @@ def build_metadata(name, old, source, proof, read=source_file):
         return meta
     prep = own('scripts/prepare-deps.sh')
     meta['toolkit'] = toolkit_from_prepare(prep, r'^toolkit=([0-9a-f]{40})$')
-    meta['framework'] = get_one(r'^framework=([0-9a-f]{40})$', prep, 'Framework')
+    meta['framework'] = framework_from_prepare(prep)
+    if resolved_refs is not None:
+        require(meta['toolkit']==resolved_refs['toolkit'] and meta['framework']==resolved_refs['framework'],
+                'Prepared dependency changed during resolution')
     kind = name.removeprefix('lawn-')
     native = meta['native']
     native['gpui_patch_sha256'] = digest(own(f'patches/gpui-fast-linux-0.1.24-{kind}-native.patch'))

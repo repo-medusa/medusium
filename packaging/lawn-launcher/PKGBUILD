@@ -28,7 +28,6 @@ prepare() {
     [[ $(git -C "$srcdir/lawn-launcher" rev-parse HEAD) == "$_commit" ]]
     [[ $(git -C "$srcdir/lawn-toolkit" rev-parse HEAD) == "$_toolkit" ]]
     cd "$srcdir/lawn-launcher"
-    printf '%s  Cargo.lock\n' "$_lock" | sha256sum -c -
     mkdir -p deps
     if [[ ! -e deps/lawn-toolkit ]]; then
         git clone --quiet --no-hardlinks "$srcdir/lawn-toolkit" deps/lawn-toolkit
@@ -38,6 +37,7 @@ prepare() {
     [[ $(git -C deps/lawn-toolkit rev-parse HEAD) == "$_toolkit" ]]
     _env
     rustup toolchain install "$_rust" --profile minimal --no-self-update
+    python3 "$MEDUSIUM_CI_DIR/install-build-lock.py" "$MEDUSIUM_CI_DIR/promotion-plan.json" "$pkgname" Cargo.lock
     cargo +"$_rust" fetch --locked
 }
 build() {
