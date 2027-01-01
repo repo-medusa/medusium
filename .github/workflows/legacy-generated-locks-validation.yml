@@ -1,0 +1,81 @@
+name: Legacy Lawn generated lock package validation
+on:
+  push:
+    branches: [validation/legacy-generated-locks]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: lawn-dock
+            source: 57472a4d02962cc18830408e61dd389def2bf6e1
+          - package: lawn-panel
+            source: 17cb4b3fa1664d4f4e1242086a50847a1a20bd6b
+          - package: lawn-launcher
+            source: 3c38bfe0fbce4ace05423070df918e8dc3c51b69
+    env:
+      PACKAGE: ${{ matrix.package }}
+      SOURCE: ${{ matrix.source }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Resolve exact sources and verify one Toolkit identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.101.0 --profile minimal --no-self-update
+          PYTHONPATH=ci python3 - <<'PY'
+          import importlib, json, os, tomllib
+          from pathlib import Path
+          resolver=importlib.import_module('resolve-lawn-locks')
+          batch=importlib.import_module('batch-release')
+          name=os.environ['PACKAGE']
+          source=os.environ['SOURCE']
+          assert not batch.sync.source_has_lock('os-medusa/'+name,source)
+          root=Path('resolved-locks')
+          root.mkdir()
+          receipt=resolver.resolve_package(root,name,source)
+          locked=tomllib.loads((root/name/'Cargo.lock').read_text())['package']
+          toolkit=[p for p in locked if p['name']=='lawn-toolkit']
+          assert len(toolkit)==1 and 'source' not in toolkit[0]
+          if name=='lawn-dock':
+              selection=[p for p in locked if p['name']=='lawn-launcher-selection']
+              assert len(selection)==1 and '?branch=main#' in selection[0]['source']
+          snapshot={name:{'state':'generated',**receipt}}
+          meta=batch.selected_source_metadata(name,batch.p.LAWN[name],source,snapshot,root)
+          assert meta['lock_origin']=='generated'
+          plan=Path('ci/promotion-plan.json')
+          data=json.loads(plan.read_text())
+          data['lawn'][name]=meta
+          plan.write_text(json.dumps(data,indent=2)+'\n')
+          print('Verified exact lock receipt and path references:',receipt)
+          PY
+      - name: Build actual unsigned Arch package with exact selected lock
+        run: |
+          set -euo pipefail
+          mkdir candidate
+          PYTHONPATH=ci python3 - <<'PY'
+          import importlib,os
+          from pathlib import Path
+          batch=importlib.import_module('batch-release')
+          name=os.environ['PACKAGE']
+          filename=batch.compile_package(name,Path('candidate'))
+          info=batch.generated_lock_info(name,filename,batch.CATALOG[name])
+          batch.verify_lock_sidecar(Path('candidate'),info)
+          print('LEGACY_GENERATED_LOCK_PACKAGE_PASS',name,filename,info['cargo_lock_sha256'],batch.p.sha(Path('candidate')/filename))
+          PY
+      - uses: actions/upload-artifact@v7
+        if: success()
+        with:
+          name: lockless-${{ matrix.package }}-validation
+          path: |
+            candidate/
+            resolved-locks/
+          if-no-files-found: error
