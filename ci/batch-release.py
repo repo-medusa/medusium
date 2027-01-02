@@ -13,9 +13,11 @@ import sys
 import tarfile
 import tempfile
 import time
+import tomllib
 import uuid
 
 import promote as p
+import bundle_full
 from resolved_lock import read_generated_lock, read_lock_file
 sync = importlib.import_module("sync-lawn-main")
 ROOT = Path(__file__).resolve().parent.parent
@@ -26,8 +28,8 @@ META_RECIPE = ROOT / 'packaging/lawn-desktop/PKGBUILD'
 META_VERSION = '0.0.1-1'
 # The metapackage has no upstream source tree; bind provenance to its recipe.
 META_SOURCE = hashlib.sha1(f'blob {META_RECIPE.stat().st_size}\0'.encode() + META_RECIPE.read_bytes()).hexdigest()
-CATALOG = {**p.PACKAGES, META_NAME: {'version': META_VERSION, 'source': META_SOURCE, 'source_kind': 'recipe-blob'}}
-NAMES = ('bundle-portal', *sync.ORDER, META_NAME)
+CATALOG = {**p.PACKAGES, **bundle_full.catalog(p.PLAN["bundle_suite"]), META_NAME: {'version': META_VERSION, 'source': META_SOURCE, 'source_kind': 'recipe-blob'}}
+NAMES = (*bundle_full.SUITE, *sync.ORDER, META_NAME)
 FILENAME = re.compile(r'[a-z0-9.-]+-x86_64\.pkg\.tar\.zst')
 PROOF = 'lawn-provenance.json'
 
@@ -99,12 +101,47 @@ def select_source_snapshot(name, old, snapshot):
     return source
 
 
+def select_bundle_plan(old, snapshot_path):
+    row=json.loads(snapshot_path.read_text())
+    p.require(row.get('state')=='resolved','Bundle dependency resolution failed')
+    source={k:v for k,v in row.items() if k!='state'}
+    bundle_full.validate(source,planned=False)
+    selected=source['source']
+    sync.require_ancestor(bundle_full.REPO,selected,sync.main_sha(bundle_full.REPO),'Resolved Bundle source')
+    sync.require_ancestor(bundle_full.REPO,old['source'],selected,'Bundle source plan')
+    tree=sync.gh(bundle_full.REPO,'git/commits/'+selected).get('tree',{}).get('sha')
+    p.require(tree==source['source_tree'],'Bundle resolved tree changed')
+    paths={
+        'Cargo.lock':'Cargo.lock','LICENSE':'LICENSE',
+        'usr/share/dbus-1/services/io.github.fakelog.Bundle.Portal.service':'packaging/bundle-portal/io.github.fakelog.Bundle.Portal.service',
+        'usr/share/applications/io.github.fakelog.Bundle.Portal.desktop':'packaging/bundle-portal/io.github.fakelog.Bundle.Portal.desktop',
+        'usr/share/applications/io.github.fakelog.Bundle.Notifications.desktop':'packaging/bundle-portal/io.github.fakelog.Bundle.Notifications.desktop',
+        'usr/share/mime/packages/io.github.fakelog.Bundle.xml':'crates/bundle-xdg/src/bundle-package.xml',
+    }
+    for name,path in paths.items():
+        p.require(bundle_full.digest(sync.source_file(bundle_full.REPO,selected,path))==source['fixed_files'][name],
+                  'Bundle source receipt changed: '+path)
+    manifest=tomllib.loads(sync.source_file(bundle_full.REPO,selected,'Cargo.toml').decode())
+    p.require(manifest['workspace']['package']['version']==source['upstream_version'],'Bundle upstream version changed')
+    return bundle_full.next_plan(old,source)
+
+
 def plan():
     result = copy.deepcopy(p.PLAN)
     failed = False
+    bundle_accepted = False
     resolved_root=Path('resolved-locks')
     snapshot_path=resolved_root/'snapshot.json'
     snapshot=json.loads(snapshot_path.read_text()) if snapshot_path.is_file() else None
+    try:
+        new=select_bundle_plan(p.PLAN['bundle_suite'],resolved_root/'bundle-suite.json')
+        bundle_accepted=True
+        if new!=p.PLAN['bundle_suite']:
+            result['bundle_suite']=new
+            print(f"Bundle: {new['source'][:12]} -> {new['version']}",flush=True)
+    except Exception as error:
+        failed=True
+        print(f'::warning::Bundle: cannot update source pin: {error}',flush=True)
     for name in sync.ORDER:
         try:
             old = p.LAWN.get(name)
@@ -125,6 +162,7 @@ def plan():
         sync.PLAN_PATH.write_text(json.dumps(result,indent=2)+'\n')
     with open(os.environ['GITHUB_OUTPUT'],'a') as out:
         print(f'plan_failed={str(failed).lower()}',file=out)
+        print(f'bundle_plan_accepted={str(bundle_accepted).lower()}',file=out)
 
 
 def database(path):
@@ -160,6 +198,14 @@ def check_provenance_entry(name, info, entry):
               'Signed source catalog differs from database')
 
 
+def validate_prior(db,prior):
+    legacy=bundle_full.legacy_portal(db.get('bundle-portal'),p.PLAN)
+    p.require(set(prior)==set(db)-({'bundle-portal'} if legacy else set()),'Signed source catalog differs from database')
+    for name,info in prior.items():
+        check_provenance_entry(name,info,db[name])
+    bundle_full.previous_suite(db,prior,p.PLAN)
+
+
 def fetch_base(folder, verifier, provenance=True):
     # Pages may briefly serve a database and detached signature from different
     # deployments. Retry the complete pair with a fresh URL; never admit a bad
@@ -175,9 +221,7 @@ def fetch_base(folder, verifier, provenance=True):
                 if provenance:
                     fetch_signed(PROOF,candidate,verifier,query)
                     prior=json.loads((candidate/PROOF).read_text())['packages']
-                    p.require(set(prior)==set(db)-{'bundle-portal'},'Signed source catalog differs from database')
-                    for name,info in prior.items():
-                        check_provenance_entry(name, info, db[name])
+                    validate_prior(db,prior)
                     names.append(PROOF)
                 for name in names:
                     for suffix in ('','.sig'):
@@ -201,6 +245,10 @@ def package_filename(name):
 
 def verify_package(path, name):
     p.verify_package(path, name, CATALOG)
+    if name in bundle_full.SUITE:
+        info = p.command('tar', '--zstd', '-xOf', str(path), '.PKGINFO')
+        bundle_full.verify_package(path,info,name,CATALOG[name]['bundle_suite'],p.verify_native_elf)
+        return
     if name != META_NAME:
         return
     info = p.command('tar', '--zstd', '-xOf', str(path), '.PKGINFO')
@@ -289,6 +337,90 @@ def compile_package(name, folder):
     return filename
 
 
+def require_new_suite(desired, previous):
+    bundle_full.validate(desired)
+    if previous is None:
+        return
+    p.require(desired['generation']>previous['generation'] and desired['source']!=previous['source']
+              and tuple(map(int,desired['upstream_version'].split('.')))>=tuple(map(int,previous['upstream_version'].split('.'))),
+              'Refusing Bundle suite downgrade or same-source republish')
+
+
+def compile_bundle_suite(out):
+    with tempfile.TemporaryDirectory() as tmp:
+        folder=Path(tmp)
+        subprocess.run(['docker','run','--rm','-v',f'{ROOT}/packaging:/src/packaging:ro',
+                        '-v',f'{ROOT}/ci:/src/ci:ro','-v',f'{folder}:/out',
+                        'archlinux:base','bash','/src/ci/build-bundle.sh'],check=True)
+        expected={package_filename(name) for name in bundle_full.SUITE}
+        p.require({x.name for x in folder.iterdir()}==expected,'Wrong Bundle suite output set')
+        for name in bundle_full.SUITE:
+            verify_package(folder/package_filename(name),name)
+        # No package becomes visible to batch until every component passed.
+        for name in bundle_full.SUITE:
+            shutil.copyfile(folder/package_filename(name),out/name/package_filename(name))
+
+
+def check_legacy_portal(folder,entry,verifier):
+    p.require(bundle_full.legacy_portal(entry,p.PLAN),'Unexpected legacy Bundle Portal')
+    validate_cached(folder,entry,verifier)
+    p.check_sha(folder/(entry['filename']+'.sig'),p.PLAN['bundle']['signature_sha256'])
+
+
+def resolved_bundle_matches(desired):
+    p.require(os.environ.get('BUNDLE_PLAN_ACCEPTED')=='true','Bundle snapshot not accepted by planner; retaining signed suite')
+    row=json.loads(Path('resolved-locks/bundle-suite.json').read_text())
+    p.require(row.get('state')=='resolved','Bundle resolution unavailable; retaining signed suite')
+    snapshot={k:v for k,v in row.items() if k!='state'}
+    bundle_full.validate(snapshot,planned=False)
+    p.require(all(desired[k]==snapshot[k] for k in bundle_full.SNAPSHOT_FIELDS),
+              'Bundle source snapshot differs from prepared plan; retaining signed suite')
+
+
+def build_bundle_suite(out,old,prior,verifier):
+    previous=bundle_full.previous_suite(old,prior,p.PLAN)
+    desired=p.PLAN['bundle_suite'];status={}
+    for name in bundle_full.SUITE:(out/name).mkdir()
+    if previous!=desired:
+        try:
+            resolved_bundle_matches(desired)
+            require_new_suite(desired,previous)
+            compile_bundle_suite(out)
+            return {name:{'state':'built','filename':package_filename(name)} for name in bundle_full.SUITE}
+        except Exception as error:
+            print(f'::warning::Bundle suite build failed: {error}',flush=True)
+            for name in bundle_full.SUITE:
+                shutil.rmtree(out/name);(out/name).mkdir()
+    for name in bundle_full.SUITE:
+        entry=old.get(name)
+        if entry is None:
+            status[name]={'state':'failed','filename':''};continue
+        folder=out/name;filename=entry['filename']
+        fetch_signed(filename,folder,verifier)
+        if previous is None:check_legacy_portal(folder,entry,verifier)
+        else:validate_cached(folder,entry,verifier)
+        status[name]={'state':'cached' if previous==desired else 'fallback','filename':filename}
+    return status
+
+
+def validate_bundle_status(status,old,prior):
+    previous=bundle_full.previous_suite(old,prior,p.PLAN)
+    desired=p.PLAN['bundle_suite']
+    built={name for name in bundle_full.SUITE if status[name]['state']=='built'}
+    if built:
+        p.require(os.environ.get('BUNDLE_PLAN_ACCEPTED')=='true','Unaccepted Bundle source plan at signing admission')
+        p.require(built==set(bundle_full.SUITE),'Partial Bundle suite build')
+        require_new_suite(desired,previous)
+        p.require(all(status[name]['filename']==package_filename(name) for name in bundle_full.SUITE),
+                  'Mixed Bundle suite build filenames')
+    else:
+        for name in bundle_full.SUITE:
+            entry=old.get(name)
+            expected={'state':'failed','filename':''} if entry is None else {
+                'state':'cached' if previous==desired else 'fallback','filename':entry['filename']}
+            p.require(status[name]==expected,'Mixed Bundle suite cache/fallback')
+
+
 def build():
     out = Path('incoming').resolve()
     out.mkdir()
@@ -298,8 +430,9 @@ def build():
     try:
         old=fetch_base(base,verifier)
         prior=json.loads((base/PROOF).read_text())['packages']
-        status={}
+        status=build_bundle_suite(out,old,prior,verifier)
         for name in NAMES:
+            if name in bundle_full.SUITE: continue
             print(f'::group::{name}',flush=True)
             previous=old.get(name)
             desired=CATALOG.get(name)
@@ -307,7 +440,7 @@ def build():
             folder.mkdir()
             state='failed'
             filename=''
-            if desired and (not previous or previous['filename'] != package_filename(name)) and name != 'bundle-portal':
+            if desired and (not previous or previous['filename'] != package_filename(name)):
                 try:
                     if previous:
                         # Numeric generation is monotonic; never downgrade a signed feed.
@@ -325,16 +458,11 @@ def build():
                 filename=previous['filename']
                 fetch_signed(filename,folder,verifier)
                 validate_cached(folder,previous,verifier)
-                if name != 'bundle-portal':
-                    info = generated_lock_info(name, filename, prior[name], prior=True)
-                    if info:
-                        p.fetch('x86_64/'+info['lock_filename'], folder/info['lock_filename'])
-                        verify_lock_sidecar(folder, info)
+                info = generated_lock_info(name, filename, prior[name], prior=True)
+                if info:
+                    p.fetch('x86_64/'+info['lock_filename'], folder/info['lock_filename'])
+                    verify_lock_sidecar(folder, info)
                 state='cached' if desired and filename==package_filename(name) else 'fallback'
-            if name=='bundle-portal':
-                p.require(state=='cached','Bundle Portal must retain its pinned release')
-                p.check_sha(folder/filename,p.PLAN['bundle']['sha256'])
-                p.check_sha(folder/(filename+'.sig'),p.PLAN['bundle']['signature_sha256'])
             status[name]={'state':state,'filename':filename}
             print(f'{name}: {state} {filename}',flush=True)
             print('::endgroup::',flush=True)
@@ -361,8 +489,10 @@ def stage():
                       'Signed database changed during build; rebuild against the new feed')
         old=database(base/'medusium.db')
         prior=json.loads((base/PROOF).read_text())['packages']
+        validate_prior(old,prior)
         status=json.loads((incoming/'status.json').read_text())
         p.require(set(status)==set(NAMES),'Incomplete build manifest')
+        validate_bundle_status(status,old,prior)
         all_info={}
         sums=[]
         complete=os.environ.get('PLAN_FAILED')!='true'
@@ -378,11 +508,11 @@ def stage():
             if name == META_NAME:
                 p.require(META_DEPENDS <= all_info.keys(), 'Metapackage dependencies missing from publication')
             if state=='built':
-                p.require(name!='bundle-portal' and filename==package_filename(name)
+                p.require(filename==package_filename(name)
                           and (name not in old or filename!=old[name]['filename']), 'Unexpected package build')
                 verify_package(source,name)
                 meta=CATALOG[name]
-                all_info[name]={k:meta[k] for k in ('source','version','toolkit','framework','license_profile','source_kind','package_name') if k in meta}
+                all_info[name]={k:meta[k] for k in ('source','version','toolkit','framework','license_profile','source_kind','package_name','bundle_suite') if k in meta}
                 all_info[name]['source_checks']={'result':'not-run','policy':'build-only'}
                 info = generated_lock_info(name, filename, meta)
             else:
@@ -394,22 +524,21 @@ def stage():
                     p.require(prior[name]['source'] == META_SOURCE,
                               'Metapackage recipe changed without version bump')
                 shutil.copyfile(str(source)+'.sig',repo/(filename+'.sig'))
-                if name!='bundle-portal':
+                if name!='bundle-portal' or not bundle_full.legacy_portal(old[name],p.PLAN):
                     known=prior[name]
                     check_provenance_entry(name, known, old[name])
-                    all_info[name]={k:known[k] for k in ('source','version','toolkit','framework','source_checks','license_profile','source_kind','package_name') if k in known}
+                    all_info[name]={k:known[k] for k in ('source','version','toolkit','framework','source_checks','license_profile','source_kind','package_name','bundle_suite') if k in known}
                     all_info[name]['version']=old[name]['version']
                     info = generated_lock_info(name, filename, known, prior=True)
                 else:
-                    p.check_sha(source,p.PLAN['bundle']['sha256'])
-                    p.check_sha(Path(str(source)+'.sig'),p.PLAN['bundle']['signature_sha256'])
+                    check_legacy_portal(incoming/name,old[name],verifier)
                     info = {}
             if state=='fallback':
                 complete=False
             shutil.copyfile(source,repo/filename)
             digest=p.sha(repo/filename)
             sums.append(f'{digest}  {filename}\n')
-            if name!='bundle-portal':
+            if name in all_info:
                 all_info[name].update(filename=filename,sha256=digest)
                 if info:
                     verify_lock_sidecar(incoming/name, info)

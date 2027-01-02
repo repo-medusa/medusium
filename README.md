@@ -4,7 +4,8 @@
 
 | Пакет | Исходники |
 |---|---|
-| `bundle-portal` | [fakelog/Bundle](https://github.com/fakelog/Bundle) |
+| `bundle` | Метапакет Bundle: CLI, portal, manager |
+| `bundle-cli`, `bundle-portal`, `bundle-manager`, `bundle-runtime` | [fakelog/Bundle](https://github.com/fakelog/Bundle) |
 | `lawn-desktop` | Метапакет: compositor, dock, panel, launcher, settings (без собственных исполняемых файлов) |
 | `compositor` (совместимость с `lawn-compositor`) | [os-medusa/lawn-compositor](https://github.com/os-medusa/lawn-compositor) |
 | `lawn-dock` | [os-medusa/lawn-dock](https://github.com/os-medusa/lawn-dock) |
@@ -39,6 +40,8 @@ curl -fsSL https://repo-medusa.github.io/medusium/install.sh | sudo bash
 sudo pacman -Syu
 sudo pacman -S lawn-desktop
 ```
+
+Bundle устанавливается отдельно: `sudo pacman -S medusium/bundle`. Метапакет не содержит бинарников и зависит от `bundle-cli`, `bundle-portal` и `bundle-manager` одной версии. Отдельный статический `bundle-runtime` нужен только при создании переносимых пакетов; его можно установить дополнительно. В готовом `.bundle` он уже встроен. При каждой сборке выбирается текущий upstream main и фиксируется один SHA для всего набора. Все пять пакетов публикуются вместе или сохраняется прежняя подписанная версия; смешивать релизы нельзя. Установка не переключает сеанс и не назначает доверие издателям.
 
 Метапакет `lawn-desktop` устанавливает пять текущих пакетов сеанса и не подменяет их бинарники. Дополнительные `lawn-shell` и `lawn-auth` собираются отдельно и не активируют сеанс, экран входа или блокировки автоматически. Пока их штатная интеграция в compositor не готова, используйте существующие Dock, Panel, Launcher и нативный Login/Lock. Наличие экспериментального пакета не означает готовность новой оболочки. Lawn Calculator устанавливается отдельно под приложением `ru.medusium.lawn.Calculator`; предыдущий Cutefish Bundle не заменяется.
 

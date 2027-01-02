@@ -1,0 +1,107 @@
+# Maintainer: Medusium
+pkgbase=bundle
+pkgname=(bundle-cli bundle-runtime bundle-portal bundle-manager bundle)
+pkgdesc='Portable Bundle applications'
+pkgrel=1
+arch=('x86_64')
+url='https://github.com/fakelog/Bundle'
+license=('MIT')
+makedepends=('git' 'rustup' 'python' 'pkgconf' 'glibc' 'libgcc'
+             'qt6-base' 'qt6-wayland')
+options=('!debug' '!lto')
+
+_ci=${MEDUSIUM_CI_DIR:-/src/ci}
+mapfile -t _pins < <(python3 "$_ci/bundle_full.py" pins "$_ci/promotion-plan.json")
+[[ ${#_pins[@]} == 6 && ${_pins[1]} =~ ^[0-9]+\.[0-9]+\.[0-9]+\.r[0-9]+\.[0-9a-f]+-1$ ]] || return 1
+pkgver=${_pins[1]%-1}
+_commit=${_pins[0]}
+_rust=${_pins[2]}
+_tree=${_pins[3]}
+_lock=${_pins[4]}
+source=("Bundle::git+https://github.com/fakelog/Bundle.git#commit=$_commit")
+sha256sums=('SKIP') # exact revision, tree and Cargo.lock independently checked
+
+_host_tools=('glibc' 'libgcc' 'bubblewrap>=0.12.0' 'erofsfuse' 'openssl'
+             'xdg-desktop-portal' 'xdg-desktop-portal-gtk' 'xdg-dbus-proxy>=0.1.9'
+             'shared-mime-info' 'desktop-file-utils')
+
+_setup_rust() {
+    export RUSTUP_HOME="$srcdir/rustup" CARGO_HOME="$srcdir/cargo"
+    export CARGO_TARGET_DIR="$srcdir/target" CARGO_INCREMENTAL=0
+    export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER="$(command -v cc)"
+    export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$(command -v cc)"
+}
+
+prepare() {
+    cd "$srcdir/Bundle"
+    [[ "$(git rev-parse HEAD)" == "$_commit" && "$(git rev-parse HEAD^{tree})" == "$_tree" ]]
+    printf '%s  Cargo.lock\n' "$_lock" | sha256sum -c --strict
+    _setup_rust
+    rustup toolchain install "$_rust" --profile minimal --no-self-update
+    rustup target add --toolchain "$_rust" x86_64-unknown-linux-musl
+    cargo +"$_rust" fetch --locked --target x86_64-unknown-linux-musl --target x86_64-unknown-linux-gnu
+}
+
+build() {
+    cd "$srcdir/Bundle"
+    _setup_rust
+    cargo +"$_rust" build --frozen --release --target x86_64-unknown-linux-musl -p bundle-cli -p bundle-runtime --bins
+    cargo +"$_rust" build --frozen --release --target x86_64-unknown-linux-gnu -p bundle-portal
+    make -C gui PROFILE=release
+}
+
+check() {
+    cd "$srcdir/Bundle"
+    _setup_rust
+    cargo +"$_rust" test --frozen -p bundle-permissions --features portal-service portal
+}
+
+_stage_component() {
+    local component=$1 rust_docs
+    rust_docs=$(dirname "$(rustup which --toolchain "$_rust" rustc)")/../share/doc/rust
+    python3 "$_ci/bundle_full.py" stage "$_ci/promotion-plan.json" "$pkgdir" "$CARGO_HOME" "$rust_docs" "$component"
+}
+
+package_bundle-cli() {
+    pkgdesc='Portable Bundle command-line client'
+    depends=("${_host_tools[@]}")
+    optdepends=("bundle-runtime=$pkgver-$pkgrel: construct portable Bundle applications")
+    cd "$srcdir/Bundle"
+    _setup_rust
+    install -Dm755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/bundle" "$pkgdir/usr/bin/bundle"
+    _stage_component bundle-cli
+}
+
+package_bundle-runtime() {
+    pkgdesc='Static Bundle runtime for developers constructing portable applications'
+    depends=()
+    cd "$srcdir/Bundle"
+    _setup_rust
+    install -Dm755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/bundle-runtime" "$pkgdir/usr/bin/bundle-runtime"
+    _stage_component bundle-runtime
+}
+
+package_bundle-portal() {
+    pkgdesc='Trusted opener and desktop consent portal for portable Bundle applications'
+    depends=("${_host_tools[@]}")
+    cd "$srcdir/Bundle"
+    _setup_rust
+    make -C packaging/bundle-portal install \
+        BINARY="$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/bundle-portal" DESTDIR="$pkgdir"
+    _stage_component bundle-portal
+}
+
+package_bundle-manager() {
+    pkgdesc='Qt desktop permission manager for portable Bundle applications'
+    depends=('glibc' 'libgcc' 'qt6-base' 'qt6-wayland' "bundle-cli=$pkgver-$pkgrel")
+    cd "$srcdir/Bundle"
+    _setup_rust
+    install -Dm755 target/release/bundle-manager "$pkgdir/usr/bin/bundle-manager"
+    _stage_component bundle-manager
+}
+
+package_bundle() {
+    pkgdesc='Bundle desktop suite (CLI, portal and permission manager)'
+    depends=("bundle-cli=$pkgver-$pkgrel" "bundle-portal=$pkgver-$pkgrel" "bundle-manager=$pkgver-$pkgrel")
+    optdepends=("bundle-runtime=$pkgver-$pkgrel: construct portable Bundle applications")
+}
