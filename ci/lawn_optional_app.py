@@ -45,7 +45,20 @@ HOST_OVERLAY_FILES = {
     'patches/gpui-fast-0.1.24-shell-host-observation.patch': 'fb586ffa9cc255d7e1ed4fd8e3ee468cf00bcf6f607a17bd769d70f16d491f42',
     'patches/gpui-fast-linux-0.1.24-shell-host-observation.patch': '56a50c230eeef0834e6e015557926f2fffe8adc3e547c6f8f18facb1cf0be7ff',
 }
-QUALIFIED_OVERLAYS = {SCANNER_TOOLKIT: SCANNER_OVERLAY_FILES, HOST_TOOLKIT: HOST_OVERLAY_FILES}
+# Strict inherited startup changes only the two named native source patches,
+# independently qualified with no new Cargo nodes or edges.
+INHERITED_TOOLKIT = '41ed220be995fd63cb1de55a336fc7225eeef865'
+INHERITED_OVERLAY_FILES = {
+    **HOST_OVERLAY_FILES,
+    'scripts/prepare-gpui-presentation.py': '6092b68708413a2ca8d561b09f1fd23d89e95c1904fa13f63abadeb1f90359a7',
+    'patches/gpui-fast-0.1.24-inherited-startup.patch': '9a6f0da71010e7c57de7762a7116876addd32392c8b4b2cbc4b97e8bd3d79c7d',
+    'patches/gpui-fast-linux-0.1.24-inherited-startup.patch': 'c8b1915a1afcb5c90803f0f060f2b868e6495dec75026f734f6ce3cee8de8491',
+}
+QUALIFIED_OVERLAYS = {
+    SCANNER_TOOLKIT: SCANNER_OVERLAY_FILES,
+    HOST_TOOLKIT: HOST_OVERLAY_FILES,
+    INHERITED_TOOLKIT: INHERITED_OVERLAY_FILES,
+}
 BITFLAGS_VERSION = '2.13.4'
 BITFLAGS_SHA = 'c2d47281998f4d2ec3a63acf067df95af90e24463102b0e318f2bc3a979722cf'
 SCANNER_VERSION = '0.31.11'
@@ -109,7 +122,7 @@ def check_overlay_lock(canonical, overlay, toolkit, overlay_files=None):
     require(before.keys()==after.keys(), 'Native overlay changed package/version graph')
     changed={k for k in before if before[k]!=after[k]}
     require(changed=={(n,GPUI_VERSION) for n in OVERLAY}, 'Unexpected native overlay lock changes')
-    scanner_overlay = toolkit in (SCANNER_TOOLKIT, HOST_TOOLKIT)
+    scanner_overlay = toolkit in (SCANNER_TOOLKIT, HOST_TOOLKIT, INHERITED_TOOLKIT)
     if scanner_overlay or overlay_files is not None:
         check_overlay_files(toolkit, overlay_files)
     edges = ['wayland-scanner'] if scanner_overlay else []
@@ -118,7 +131,7 @@ def check_overlay_lock(canonical, overlay, toolkit, overlay_files=None):
         require(len(scanner)==1 and scanner[0]['version']==SCANNER_VERSION
                 and scanner[0].get('source')==REGISTRY and scanner[0].get('checksum')==SCANNER_SHA,
                 'Wrong existing Wayland scanner registry identity')
-    if toolkit == HOST_TOOLKIT:
+    if toolkit in (HOST_TOOLKIT, INHERITED_TOOLKIT):
         # Cargo also resolves bitflags 1.x; the Wayland bindings need only
         # the existing 2.x registry node, not an unversioned name match.
         matches = [r for r in old_rows if r['name'] == 'bitflags' and r['version'].startswith('2.')]
