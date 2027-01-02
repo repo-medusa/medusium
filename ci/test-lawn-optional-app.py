@@ -199,6 +199,18 @@ class AppTests(unittest.TestCase):
         })
         self.check_scoped_overlay_profile(app.NATIVE_ROOT_TOOLKIT,new)
 
+    def test_transient_overlay_exact_profile(self):
+        old,new=app.NATIVE_ROOT_OVERLAY_FILES,app.TRANSIENT_OVERLAY_FILES
+        self.assertEqual(len(new),29)
+        self.assertEqual(set(new)-set(old), {
+            'patches/gpui-fast-0.1.24-edge-placement.patch',
+            'patches/gpui-fast-linux-0.1.24-edge-placement.patch',
+            'patches/gpui-fast-0.1.24-transient.patch',
+            'patches/gpui-fast-linux-0.1.24-transient.patch',
+        })
+        self.assertEqual({p for p in old if old[p]!=new[p]}, {'scripts/prepare-gpui-presentation.py'})
+        self.check_scoped_overlay_profile(app.TRANSIENT_TOOLKIT,new)
+
     def check_scoped_overlay_profile(self, k, files):
         self.assertEqual(len(app.HOST_OVERLAY_FILES), 9)
         self.assertEqual(len(app.SCANNER_OVERLAY_FILES), 4)
@@ -243,7 +255,7 @@ class AppTests(unittest.TestCase):
     def test_lockless_shell_planner_uses_resolver_bytes_and_versioned_files(self):
         name = 'lawn-shell'
         sync = batch.sync
-        for toolkit in (app.HOST_TOOLKIT, app.INHERITED_TOOLKIT, app.PASSIVE_TOOLKIT, app.GEOMETRY_TOOLKIT, app.READERS_TOOLKIT, app.FRAME_TOOLKIT, app.PANEL_TOOLKIT, app.DOCK_TOOLKIT, app.PANEL_V2_TOOLKIT, app.NATIVE_ROOT_TOOLKIT):
+        for toolkit in (app.HOST_TOOLKIT, app.INHERITED_TOOLKIT, app.PASSIVE_TOOLKIT, app.GEOMETRY_TOOLKIT, app.READERS_TOOLKIT, app.FRAME_TOOLKIT, app.PANEL_TOOLKIT, app.DOCK_TOOLKIT, app.PANEL_V2_TOOLKIT, app.NATIVE_ROOT_TOOLKIT, app.TRANSIENT_TOOLKIT):
             canonical = lock(toolkit=toolkit, scanner=True)
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)

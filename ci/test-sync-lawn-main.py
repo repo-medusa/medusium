@@ -173,6 +173,42 @@ class TestSync(unittest.TestCase):
                 with self.subTest(bad=bad),self.assertRaises(RuntimeError):
                     s.replay_panel_v2_wire(base.copy(),bad)
 
+    def test_transient_wire_requires_both_exact_new_contracts(self):
+        # Small artificial XML fixtures, not production-qualified profiles.
+        base={name:b'A\nB\n' for name in s.SHELL_WIRE}
+        role='src/fast/lawn_shell_host/lawn-shell-role-v1.xml'
+        transient=b'<transient/>\n'
+        def add(name,data):
+            lines=data.splitlines(keepends=True)
+            return (b'--- /dev/null\n+++ b/'+name.encode()+b'\n@@ -0,0 +1,'+
+                    str(len(lines)).encode()+b' @@\n'+b''.join(b'+'+line for line in lines))
+        def change(name,old,new):
+            return (b'--- a/'+name.encode()+b'\n+++ b/'+name.encode()+
+                    b'\n@@ -1,2 +1,2 @@\n A\n-'+old+b'\n+'+new+b'\n')
+        panel_names=set(s.PANEL_V2_WIRE_DIGESTS)
+        panel=b''.join(change(n,b'B',b'C') for n in sorted(panel_names))
+        edge=change(role,b'C',b'D')
+        files={'base.patch':b''.join(add(n,v) for n,v in sorted(base.items())),
+               s.PANEL_V2_WIRE_PATCH:panel, s.EDGE_WIRE_PATCH:edge,
+               'transient.patch':add(s.TRANSIENT_WIRE,transient)}
+        def run(data):
+            shell={'toolkit':s.optional_apps.TRANSIENT_TOOLKIT,
+                   'native':{'overlay_files':{n:s.digest(v) for n,v in data.items()}}}
+            return s.shell_wire_xml(shell,lambda _repo,_rev,path:data[path])
+        with patch.object(s.optional_apps,'validate'), \
+                patch.object(s,'PANEL_V2_WIRE_DIGESTS',{n:s.digest(b'A\nC\n') for n in panel_names}), \
+                patch.object(s,'EDGE_WIRE_DIGESTS',{role:s.digest(b'A\nD\n')}), \
+                patch.object(s,'TRANSIENT_WIRE_SHA',s.digest(transient)):
+            result=run(files)
+            self.assertEqual(result[role],b'A\nD\n')
+            self.assertEqual(result[s.TRANSIENT_WIRE],transient)
+            for bad in ({n:v for n,v in files.items() if n!=s.EDGE_WIRE_PATCH},
+                        {n:v for n,v in files.items() if n!='transient.patch'},
+                        {**files,s.EDGE_WIRE_PATCH:edge.replace(b'+D',b'+E')},
+                        {**files,'transient.patch':add(s.TRANSIENT_WIRE,b'<other/>\n')}):
+                with self.assertRaises(RuntimeError):
+                    run(bad)
+
     def test_settings_preferences_exact_read_only_framework_lock(self):
         repo='os-medusa/lawn-framework';url='https://github.com/'+repo
         dep={'git':url,'branch':'main','default-features':False}

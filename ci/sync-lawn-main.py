@@ -410,7 +410,19 @@ PANEL_V2_WIRE_DIGESTS = {
 }
 
 
+EDGE_WIRE_PATCH = 'patches/gpui-fast-linux-0.1.24-edge-placement.patch'
+EDGE_WIRE_DIGESTS = {
+    'src/fast/lawn_shell_host/lawn-shell-role-v1.xml': '2879f405d2435702e6590832e9648d707a4ad833259dcddf728661db225b879f',
+}
+TRANSIENT_WIRE = 'src/fast/lawn_shell_host/lawn-shell-transient-v1.xml'
+TRANSIENT_WIRE_SHA = 'f853df451754881c50af867061f76e743d1f60e8bb9d90a72ca0946ac9561ac3'
+
+
 def replay_panel_v2_wire(xml, patch):
+    replay_exact_wire(xml, patch, PANEL_V2_WIRE_DIGESTS)
+
+
+def replay_exact_wire(xml, patch, expected):
     # No general patch execution, offsets or fuzzy matching. Called only for
     # the already hash-verified Linux delta of the exact reviewed profile.
     lines=patch.splitlines(keepends=True)
@@ -422,48 +434,53 @@ def replay_panel_v2_wire(xml, patch):
         if not (previous.rstrip().endswith(b'.xml') or current.rstrip().endswith(b'.xml')):
             continue
         require(previous.startswith(b'--- a/') and current.startswith(b'+++ b/')
-                and previous[6:]==current[6:], 'Unexpected Panel v2 XML path')
+                and previous[6:]==current[6:], 'Unexpected reviewed XML path')
         name=current[6:].rstrip(b'\n').decode('ascii')
-        require(name in PANEL_V2_WIRE_DIGESTS and name in xml and name not in seen,
-                'Unexpected Panel v2 wire contract')
+        require(name in expected and name in xml and name not in seen,
+                'Unexpected reviewed wire contract')
         original=xml[name].splitlines(keepends=True)
         result=[]; at=0; i=start+2
-        require(i<end,'Missing Panel v2 XML hunk')
+        require(i<end,'Missing reviewed XML hunk')
         while i<end:
             header=re.fullmatch(rb'@@ -([1-9][0-9]*),([1-9][0-9]*) \+([1-9][0-9]*),([1-9][0-9]*) @@\n',lines[i])
-            require(header is not None,'Invalid Panel v2 XML hunk')
+            require(header is not None,'Invalid reviewed XML hunk')
             old_start,old_count,new_start,new_count=map(int,header.groups())
             offset=old_start-1
-            require(at<=offset<=len(original),'Invalid Panel v2 XML offset')
+            require(at<=offset<=len(original),'Invalid reviewed XML offset')
             result.extend(original[at:offset]);at=offset
-            require(len(result)==new_start-1,'Invalid Panel v2 XML output offset')
+            require(len(result)==new_start-1,'Invalid reviewed XML output offset')
             consumed=emitted=0;i+=1
             while consumed<old_count or emitted<new_count:
-                require(i<end and lines[i][:1] in (b' ',b'-',b'+'), 'Incomplete Panel v2 XML hunk')
+                require(i<end and lines[i][:1] in (b' ',b'-',b'+'), 'Incomplete reviewed XML hunk')
                 line=lines[i];i+=1
                 if line[:1] in (b' ',b'-'):
-                    require(at<len(original) and original[at]==line[1:], 'Different Panel v2 XML context')
+                    require(at<len(original) and original[at]==line[1:], 'Different reviewed XML context')
                     at+=1;consumed+=1
                 if line[:1] in (b' ',b'+'):
                     result.append(line[1:]);emitted+=1
-                require(consumed<=old_count and emitted<=new_count,'Invalid Panel v2 XML hunk length')
+                require(consumed<=old_count and emitted<=new_count,'Invalid reviewed XML hunk length')
         result.extend(original[at:]);data=b''.join(result)
-        require(digest(data)==PANEL_V2_WIRE_DIGESTS[name],'Different reviewed Panel v2 XML result')
+        require(digest(data)==expected[name],'Different reviewed XML result')
         xml[name]=data;seen.add(name)
-    require(seen==set(PANEL_V2_WIRE_DIGESTS),'Incomplete Panel v2 wire contract')
+    require(seen==set(expected),'Incomplete reviewed wire contract')
 
 
 def shell_wire_xml(shell,read=source_file):
     optional_apps.validate('lawn-shell',shell)
     # Only exact existing reviewed overlay inputs; no general protocol waiver.
     expected=shell['native']['overlay_files']
-    xml={};panel_v2=None
-    versioned_panel=shell['toolkit'] in (optional_apps.PANEL_V2_TOOLKIT, optional_apps.NATIVE_ROOT_TOOLKIT)
+    xml={};panel_v2=None;edge=None
+    transient=shell['toolkit']==optional_apps.TRANSIENT_TOOLKIT
+    expected_wire=SHELL_WIRE|{TRANSIENT_WIRE} if transient else SHELL_WIRE
+    versioned_panel=shell['toolkit'] in (optional_apps.PANEL_V2_TOOLKIT, optional_apps.NATIVE_ROOT_TOOLKIT, optional_apps.TRANSIENT_TOOLKIT)
     for path,sha in expected.items():
         data=read(TOOLKIT_REPO,shell['toolkit'],path)
         require(digest(data)==sha,'Different exact Shell overlay input')
         if versioned_panel and path==PANEL_V2_WIRE_PATCH:
             panel_v2=data
+            continue
+        if transient and path==EDGE_WIRE_PATCH:
+            edge=data
             continue
         if not path.endswith('.patch'):continue
         lines=data.splitlines(keepends=True)
@@ -473,16 +490,21 @@ def shell_wire_xml(shell,read=source_file):
             require(line.startswith(b'+++ b/') and i>0 and lines[i-1]==b'--- /dev/null\n',
                     'Shell protocol XML requires reviewed compatible source')
             name=line[len(b'+++ b/'):].rstrip(b'\n').decode('ascii')
-            require(name in SHELL_WIRE and name not in xml,'Unexpected Shell wire contract')
+            require(name in expected_wire and name not in xml,'Unexpected Shell wire contract')
             header=re.fullmatch(rb'@@ -0,0 \+1,(\d+) @@\n',lines[i+1])
             require(header is not None,'Incomplete Shell wire source')
             count=int(header[1]);contents=lines[i+2:i+2+count]
             require(len(contents)==count and all(x.startswith(b'+') for x in contents),'Incomplete Shell wire source')
             xml[name]=b''.join(x[1:] for x in contents)
-    require(set(xml)==SHELL_WIRE,'Incomplete Shell wire contract')
+    require(set(xml)==expected_wire,'Incomplete Shell wire contract')
     if versioned_panel:
         require(panel_v2 is not None,'Missing reviewed Panel v2 wire patch')
         replay_panel_v2_wire(xml,panel_v2)
+    if transient:
+        require(edge is not None, 'Missing reviewed edge wire patch')
+        replay_exact_wire(xml,edge,EDGE_WIRE_DIGESTS)
+        require(digest(xml[TRANSIENT_WIRE])==TRANSIENT_WIRE_SHA,
+                'Different reviewed transient wire result')
     return xml
 
 
