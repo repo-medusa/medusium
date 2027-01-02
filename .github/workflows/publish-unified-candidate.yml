@@ -1,0 +1,79 @@
+name: Publish exact opt-in Unified candidate
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Enter the exact reviewed candidate tag to publish (not the default repository)'
+        required: true
+        type: string
+
+permissions: {}
+concurrency:
+  group: medusium-refs/heads/main
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && inputs.confirm == 'medusium-unified-candidate-0.1.1.r28.eb53d7bc2a4e.unified-1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 ci/release-unified-candidate.py build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: exact-unified-candidate-build
+          path: candidate-incoming/
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    if: github.ref == 'refs/heads/main' && inputs.confirm == 'medusium-unified-candidate-0.1.1.r28.eb53d7bc2a4e.unified-1'
+    environment: signing
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # This workflow's own trusted build artifact, no external run/source input.
+      - uses: actions/download-artifact@v8
+        with:
+          name: exact-unified-candidate-build
+          path: candidate-incoming
+      - run: bash ci/sign-batch.sh unified-candidate
+        env:
+          SIGNING_KEY: ${{ secrets.MEDUSA_SIGNING_KEY }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: exact-unified-candidate-signed
+          path: candidate-release/
+          if-no-files-found: error
+
+  publish:
+    needs: sign
+    if: github.ref == 'refs/heads/main' && inputs.confirm == 'medusium-unified-candidate-0.1.1.r28.eb53d7bc2a4e.unified-1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: exact-unified-candidate-signed
+          path: candidate-release
+      - run: python3 ci/release-unified-candidate.py publish
+        env:
+          GH_TOKEN: ${{ github.token }}

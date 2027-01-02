@@ -1,0 +1,93 @@
+{
+  "default_seed": {
+    "receipt_sha256": "44f31ba86cb4347da6ed9d264d766c8cb53a7e6ea2af48001f51db93d946cdad",
+    "source": "eb53d7bc2a4e76c5482965dd4c38c2255a606d81",
+    "version": "0.1.1.r28.eb53d7bc2a4e-1"
+  },
+  "feature": "unified-shell-candidate",
+  "medusium": "8819202fd0d576d2ecf6fe32770befff93137214",
+  "package_name": "compositor-unified-candidate",
+  "payload": {
+    "compositor": {
+      "cargo_lock_sha256": "180489887f31f1e077e194866fce013616ec64b2cb68b63566e57cee181216b6",
+      "cargo_manifest_sha256": "0667ff47b4fa427d0bb393b4e35e086b9a92d0d272c0725769071a59f03b9937",
+      "fixed_payload_sha256": "1329edbcb3344c636dc59576f42aa337ee1d09dfcf4b6081075ae3121247896c",
+      "install_manifest_sha256": "e30617f4a1ca77293fa7c4e15365f6acfdc6604bc646fb387dbe79c117ef3b53",
+      "layout_sha256": "39aeec1a3573f20d8a33b68e3d5c5198f291305a320850496dcb34ee20586294",
+      "profile": "gles-only",
+      "recipe_sha256": "934a6f6fc31897d637d759a73de148d8d0fa13e204830fe29a3e95221565796e",
+      "reference_assets_sha256": "21de324c5ce3677e1d7e0b62f427654d44f11acc89d855ec2a535b041f9df80e",
+      "renderer_profile_verifier_sha256": "10b5980d1653e68272d643d000046442b7f9225d5f2431c416a81904f10d2541",
+      "session_desktop_sha256": "13f8a0f5697d311ce793a9c0ebf7efbcf1e2b93d87942b032bab8f576dd24802",
+      "session_desktop_validator_sha256": "7fa80eab020ea6976c9235cfaa4830b08782e350c9f13ee793659cfb7cf6f0e6",
+      "stage_script_sha256": "2141e121c5dc0ed9b646380f0b91943a0e1a57dbfe0cbc7c22f6261b8d7601f5",
+      "verify_stage_sha256": "8b77016c94508c6d69da93f30441e30f23312392a0a1eeff97022be59353ebef"
+    },
+    "license_profile": "GPL-3.0-only",
+    "package_name": "compositor",
+    "source": "eb53d7bc2a4e76c5482965dd4c38c2255a606d81",
+    "source_checks": {
+      "policy": "build-only",
+      "result": "not-run",
+      "source": "eb53d7bc2a4e76c5482965dd4c38c2255a606d81"
+    },
+    "toolkit": "85f7dcd1fc710a57471da3f6140fc446ff237be4"
+  },
+  "shell": {
+    "lock_origin": "generated",
+    "native": {
+      "cargo_lock_sha256": "6123564e098d378d6e45668427f3d085cd5b321daef4e12e2f043c9e15ce168f",
+      "features": "native-frame-presentation,native-output-inventory,native-locale",
+      "notices": {
+        "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        "LICENSES/Cutefish-BSD-3-Clause.txt": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+        "LICENSES/Medusa-MIT.txt": "ce60dfb19ff459b1ba074271397d9e33afd909414af613c755b54aec69d58ba2",
+        "SOURCE-NOTICES.md": "a751cde91990b1f4007eb0f4eb80592571ba3fd439cb71efcd012deadb29c117",
+        "gpui-base/LICENSE-APACHE": "d1b0449e5478c574ba4f686c2656df7fe77d66821a61f8b6ed3378a58ed9a811",
+        "gpui-fast-linux/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+        "gpui-fast-platform/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+        "gpui-fast-wgpu/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+        "gpui-fast/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+        "lawn-toolkit/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba"
+      },
+      "overlay_files": {
+        "patches/gpui-fast-0.1.24-accepted-readers.patch": "ae4335c6b5f2efec04426a005e65b12ee975e3a71af946c9b841ffc53b41931f",
+        "patches/gpui-fast-0.1.24-dock-task-metadata.patch": "b4a1e78b3cb8afe27641d2b36f26dc25aec5375b59bcd139136df8ef6c73c55f",
+        "patches/gpui-fast-0.1.24-geometry-observer.patch": "08cc42e05eb3c54ac99ae1080bc0251ba62c41b40859711a434d56dcb4a91b47",
+        "patches/gpui-fast-0.1.24-inherited-startup.patch": "9a6f0da71010e7c57de7762a7116876addd32392c8b4b2cbc4b97e8bd3d79c7d",
+        "patches/gpui-fast-0.1.24-panel-metadata.patch": "3f1742fad27cd33197d98d90a23ed8c6d4fb5e79d29353174991e1432cd2bafd",
+        "patches/gpui-fast-0.1.24-passive-role.patch": "8f568ff57f520beca4518c4633fd1cb6ae77744ce9b0aaa475abce18b1d8abf8",
+        "patches/gpui-fast-0.1.24-presentation.patch": "a3071aa14d80e1671504102498129a8b1195a98cc45d26c72556bcca35814208",
+        "patches/gpui-fast-0.1.24-route-observation.patch": "b844f7b5130f84909e299ce76ecb2ede7459ea2400a26873e636e493c059dbfd",
+        "patches/gpui-fast-0.1.24-scoped-frame.patch": "95e342e6a752c20fedc3b1f708e51e1497a6f9d4dbadc3c4e0370133de42be24",
+        "patches/gpui-fast-0.1.24-shell-host-observation.patch": "fb586ffa9cc255d7e1ed4fd8e3ee468cf00bcf6f607a17bd769d70f16d491f42",
+        "patches/gpui-fast-linux-0.1.24-accepted-readers.patch": "473beae9776cddf5de4ba821ceb4ac9c7c7d784ce8b395270cdd4602f77c12f1",
+        "patches/gpui-fast-linux-0.1.24-dock-task-metadata.patch": "2542a055e2c37eca72f81b6af3043737a37ce9bc1aae5d3fcf4b7776354103a6",
+        "patches/gpui-fast-linux-0.1.24-geometry-observer.patch": "103ca3af591eb9d8bac83fd0a828d8561b8e867eda61cb7e713b0a0d8bb6781d",
+        "patches/gpui-fast-linux-0.1.24-inherited-startup.patch": "c8b1915a1afcb5c90803f0f060f2b868e6495dec75026f734f6ce3cee8de8491",
+        "patches/gpui-fast-linux-0.1.24-panel-metadata.patch": "66f2d270a94c7ddd21cf978459dccc27ee07c579798ce6a6490187cb407832b5",
+        "patches/gpui-fast-linux-0.1.24-passive-role.patch": "d70f55a57429b7bca04b7dae1d775f6654bfa73ba6830f52a4c46d915202a044",
+        "patches/gpui-fast-linux-0.1.24-presentation.patch": "fc6339d273d987c3ff5bef286d0ba460b72cd4160bcfd561207c9e88e79dcb73",
+        "patches/gpui-fast-linux-0.1.24-route-observation.patch": "dca3b10dcc6a24c41c2a19a71e7408b99d5ce41cb2847a7df0b6f4935cf8f00d",
+        "patches/gpui-fast-linux-0.1.24-scoped-frame.patch": "79be3400916b6a475d35e67d00b1c9709e21000c4be2327d70a417c08d4279e5",
+        "patches/gpui-fast-linux-0.1.24-shell-host-observation.patch": "56a50c230eeef0834e6e015557926f2fffe8adc3e547c6f8f18facb1cf0be7ff",
+        "patches/gpui-fast-linux-0.1.24-window-init.patch": "b6091dc0995c9c2ac6897439fb10f4c28262a378edea386302e652f0e19dd127",
+        "patches/gpui-fast-wgpu-0.1.24-presentation.patch": "811cb1d58255229e3c518ea770448df9f868c0432f5331ee189dbaeae375a4b9",
+        "scripts/prepare-gpui-presentation.py": "3ad01a60f955272398e4c273de3e780e08ea9101c34c7dd63ded1747b7d3f4d7"
+      }
+    },
+    "source": "f374f4606f71a4c6d23b25f9050f441cec5ecec1",
+    "toolkit": "c2bbd4e4a7da8d2155a5079f91cf69039bb40852",
+    "version": "0.1.0.r6.f374f4606f71-1"
+  },
+  "source": "eb53d7bc2a4e76c5482965dd4c38c2255a606d81",
+  "source_qualification": {
+    "candidate_linux_metadata": "5ad0b422e040bf21b3d689a7b064cb806b39759e635f2ca70d2e060d658c6c91",
+    "default_linux_metadata": "7aa96fd508b9457e13cd9238fdd5a4bc7002fe28aa1dcb83a3493043f4c8d489",
+    "ordinary_feature_elf": "0ec16ccc062959bb3491e5e01d62709787a4bc02506a6825fee2c57e14bbe382",
+    "renderer_runtime_negative": "not-run",
+    "scope": "linux-x86_64-source-only"
+  },
+  "tree": "7f0715b8a4e500ce3c9df90ff2ae74e36074dca5",
+  "version": "0.1.1.r28.eb53d7bc2a4e.unified-1"
+}

@@ -788,8 +788,14 @@ def verify_compositor_pkginfo(info, meta):
 def verify_compositor_package(path, info, meta):
     # Independent signing admission: exact profile and payload, never execute it.
     compositor_receipt(meta)
-    policy = meta["compositor"]
     verify_compositor_pkginfo(info, meta)
+    verify_compositor_payload(path, meta)
+
+
+def verify_compositor_payload(path, meta):
+    # Payload ownership/layout only; caller must first validate its exact
+    # package identity, recipe/source receipt, and package metadata.
+    policy = meta["compositor"]
     expected_elfs, expected_links = compositor_elfs(meta), compositor_links(meta)
     layout, seen, hashes, links, elfs = [], set(), {}, {}, set()
     manifest = None
