@@ -458,10 +458,11 @@ def shell_wire_xml(shell,read=source_file):
     # Only exact existing reviewed overlay inputs; no general protocol waiver.
     expected=shell['native']['overlay_files']
     xml={};panel_v2=None
+    versioned_panel=shell['toolkit'] in (optional_apps.PANEL_V2_TOOLKIT, optional_apps.NATIVE_ROOT_TOOLKIT)
     for path,sha in expected.items():
         data=read(TOOLKIT_REPO,shell['toolkit'],path)
         require(digest(data)==sha,'Different exact Shell overlay input')
-        if shell['toolkit']==optional_apps.PANEL_V2_TOOLKIT and path==PANEL_V2_WIRE_PATCH:
+        if versioned_panel and path==PANEL_V2_WIRE_PATCH:
             panel_v2=data
             continue
         if not path.endswith('.patch'):continue
@@ -479,7 +480,7 @@ def shell_wire_xml(shell,read=source_file):
             require(len(contents)==count and all(x.startswith(b'+') for x in contents),'Incomplete Shell wire source')
             xml[name]=b''.join(x[1:] for x in contents)
     require(set(xml)==SHELL_WIRE,'Incomplete Shell wire contract')
-    if shell['toolkit']==optional_apps.PANEL_V2_TOOLKIT:
+    if versioned_panel:
         require(panel_v2 is not None,'Missing reviewed Panel v2 wire patch')
         replay_panel_v2_wire(xml,panel_v2)
     return xml
