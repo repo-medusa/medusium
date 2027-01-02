@@ -90,6 +90,15 @@ FRAME_OVERLAY_FILES = {
     'patches/gpui-fast-0.1.24-scoped-frame.patch': '95e342e6a752c20fedc3b1f708e51e1497a6f9d4dbadc3c4e0370133de42be24',
     'patches/gpui-fast-linux-0.1.24-scoped-frame.patch': '79be3400916b6a475d35e67d00b1c9709e21000c4be2327d70a417c08d4279e5',
 }
+# Panel metadata changes the native source overlay only. Require all
+# twenty-one exact helper/patch hashes for this public Toolkit revision.
+PANEL_TOOLKIT = 'cad38aeec634536be42c576cf2e0b0dbc9c5caf3'
+PANEL_OVERLAY_FILES = {
+    **FRAME_OVERLAY_FILES,
+    'scripts/prepare-gpui-presentation.py': 'e1aad89c3467b40902d44703332b46626d316d6e3474d74f313231822bc04649',
+    'patches/gpui-fast-0.1.24-panel-metadata.patch': '3f1742fad27cd33197d98d90a23ed8c6d4fb5e79d29353174991e1432cd2bafd',
+    'patches/gpui-fast-linux-0.1.24-panel-metadata.patch': '66f2d270a94c7ddd21cf978459dccc27ee07c579798ce6a6490187cb407832b5',
+}
 QUALIFIED_OVERLAYS = {
     SCANNER_TOOLKIT: SCANNER_OVERLAY_FILES,
     HOST_TOOLKIT: HOST_OVERLAY_FILES,
@@ -98,6 +107,7 @@ QUALIFIED_OVERLAYS = {
     GEOMETRY_TOOLKIT: GEOMETRY_OVERLAY_FILES,
     READERS_TOOLKIT: READERS_OVERLAY_FILES,
     FRAME_TOOLKIT: FRAME_OVERLAY_FILES,
+    PANEL_TOOLKIT: PANEL_OVERLAY_FILES,
 }
 BITFLAGS_VERSION = '2.13.4'
 BITFLAGS_SHA = 'c2d47281998f4d2ec3a63acf067df95af90e24463102b0e318f2bc3a979722cf'
@@ -162,7 +172,7 @@ def check_overlay_lock(canonical, overlay, toolkit, overlay_files=None):
     require(before.keys()==after.keys(), 'Native overlay changed package/version graph')
     changed={k for k in before if before[k]!=after[k]}
     require(changed=={(n,GPUI_VERSION) for n in OVERLAY}, 'Unexpected native overlay lock changes')
-    scanner_overlay = toolkit in (SCANNER_TOOLKIT, HOST_TOOLKIT, INHERITED_TOOLKIT, PASSIVE_TOOLKIT, GEOMETRY_TOOLKIT, READERS_TOOLKIT, FRAME_TOOLKIT)
+    scanner_overlay = toolkit in (SCANNER_TOOLKIT, HOST_TOOLKIT, INHERITED_TOOLKIT, PASSIVE_TOOLKIT, GEOMETRY_TOOLKIT, READERS_TOOLKIT, FRAME_TOOLKIT, PANEL_TOOLKIT)
     if scanner_overlay or overlay_files is not None:
         check_overlay_files(toolkit, overlay_files)
     edges = ['wayland-scanner'] if scanner_overlay else []
@@ -171,7 +181,7 @@ def check_overlay_lock(canonical, overlay, toolkit, overlay_files=None):
         require(len(scanner)==1 and scanner[0]['version']==SCANNER_VERSION
                 and scanner[0].get('source')==REGISTRY and scanner[0].get('checksum')==SCANNER_SHA,
                 'Wrong existing Wayland scanner registry identity')
-    if toolkit in (HOST_TOOLKIT, INHERITED_TOOLKIT, PASSIVE_TOOLKIT, GEOMETRY_TOOLKIT, READERS_TOOLKIT, FRAME_TOOLKIT):
+    if toolkit in (HOST_TOOLKIT, INHERITED_TOOLKIT, PASSIVE_TOOLKIT, GEOMETRY_TOOLKIT, READERS_TOOLKIT, FRAME_TOOLKIT, PANEL_TOOLKIT):
         # Cargo also resolves bitflags 1.x; the Wayland bindings need only
         # the existing 2.x registry node, not an unversioned name match.
         matches = [r for r in old_rows if r['name'] == 'bitflags' and r['version'].startswith('2.')]
