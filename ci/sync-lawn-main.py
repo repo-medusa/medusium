@@ -29,7 +29,7 @@ PLAN_PATH = ROOT / 'ci/promotion-plan.json'
 PLACEHOLDER = 'MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED'
 REV = re.compile(r'[0-9a-f]{40}')
 BASE_SHA = '3de2f30a2c48143ede7656e7aab45684e39734f2f9eb087f4df2c71ac520c594'
-ORDER = ('lawn-launcher', 'lawn-dock', 'lawn-panel', 'lawn-settings', 'lawn-compositor', *optional_apps.NAMES, calculator.NAME)
+ORDER = ('lawn-settings', 'lawn-compositor', *optional_apps.NAMES, calculator.NAME)
 SHELL_FLOW = 'build-lawn-shell-preview.yml'
 COMP_FLOW = 'build-lawn-preview.yml'
 
@@ -238,61 +238,25 @@ def git_dependency_revision(dep, packages, name, repo):
     return sha
 
 
-def selection_notice(packages, own, read):
-    selected = [package for package in packages if package['name'] == 'lawn-launcher-selection']
-    if not selected:
-        return {}
-    require(len(selected) == 1, 'Ambiguous Launcher selection dependency')
-    require(selected[0]['version'] == '0.1.0', 'Wrong Launcher selection dependency identity')
-    # Keep the immutable lock receipt and notice bound to the declared source,
-    # while allowing the same explicit main-branch policy as Toolkit/Framework.
-    manifest = tomllib.loads(own('Cargo.toml').decode())
-    dep = manifest.get('dependencies', {}).get('lawn-launcher-selection')
-    require(isinstance(dep, dict), 'Missing Launcher selection dependency declaration')
-    repo = 'os-medusa/lawn-launcher'
-    sha = git_dependency_revision(dep, packages, 'lawn-launcher-selection', repo)
-    notice = digest(own(p.LAUNCHER_SELECTION_NOTICE))
-    require(notice == p.LAUNCHER_SELECTION_NOTICE_SHA == digest(read(repo,sha,'LICENSE')), 'Launcher selection notice mismatch')
-    return {p.LAUNCHER_SELECTION_NOTICE: notice}
+def settings_source_notice(packages,own):
+    # The legal notice remains source-owned after removing the standalone
+    # provider dependency. No Launcher repo or runtime identity is inferred.
+    require(not any(row['name']=='lawn-launcher-selection' for row in packages),
+            'Canonical Settings lock still contains retired Launcher selection')
+    notice=digest(own(p.LAUNCHER_SELECTION_NOTICE))
+    require(notice==p.LAUNCHER_SELECTION_NOTICE_SHA,'Settings retained source notice mismatch')
+    return {p.LAUNCHER_SELECTION_NOTICE:notice}
 
-
-def launcher_metadata(old, source, proof, read=source_file, resolved_refs=None):
-    import tomllib
-    repo='os-medusa/lawn-launcher'
-    own=lambda path:read(repo,source,path)
-    prep=own('scripts/prepare-deps.sh')
-    selected = resolved_refs['toolkit'] if resolved_refs is not None else None
-    if resolved_refs is not None:
-        require(isinstance(selected,str) and REV.fullmatch(selected) and resolved_refs['framework'] is None,
-                'Invalid Launcher prepared dependency receipt')
-    toolkit=toolkit_from_prepare(prep, r'^revision=([0-9a-f]{40})$',selected)
-    tree=gh(TOOLKIT_REPO,'git/commits/'+toolkit)['tree']['sha']
-    require(REV.fullmatch(tree),'Malformed Launcher Toolkit tree')
-    if not re.search(r'^toolkit_ref=',prep.decode(),re.M):
-        require(tree==get_one(r'^tree=([0-9a-f]{40})$',prep,'Launcher Toolkit tree'),'Launcher Toolkit tree mismatch')
-    lock=own('Cargo.lock')
-    packages=tomllib.loads(lock.decode())['package']
-    def one(name):
-        found=[x for x in packages if x['name']==name]
-        require(len(found)==1,'Invalid Launcher dependency identity: '+name)
-        return found[0]
-    for c in ('gpui-fast','gpui-fast-platform','gpui-fast-linux'):
-        v=one(c)
-        require(v['version']=='0.1.24' and v.get('source')=='registry+https://github.com/rust-lang/crates.io-index' and p.HEX.fullmatch(v.get('checksum','')),'Wrong Launcher GPUI dependency')
-    base=one('gpui-base')
-    require(base['version']=='1.1.0' and base.get('checksum')==BASE_SHA and not any(x['name']=='gpui-component' for x in packages),'Wrong Launcher Base dependency')
-    notices={k:digest(own(k)) for k in ('LICENSE','LICENSES/Medusa-MIT.txt','LICENSES/GPUI-Apache-2.0.txt','THIRD_PARTY_NOTICES.md')}
-    notices['lawn-toolkit/LICENSE']=digest(read('os-medusa/lawn-toolkit',toolkit,'LICENSE'))
-    for c in ('gpui-fast','gpui-fast-platform','gpui-fast-linux'):
-        notices[c+'/LICENSE']='5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4'
-    notices[p.GPUI_BASE_NOTICE]=p.GPUI_BASE_NOTICE_SHA
-    files={path:digest(own('data/'+path.removeprefix('usr/share/'))) for path in p.LAUNCHER_FILES}
-    version=next_version(old['version'],source) if old else '0.1.0.r1.'+source[:12]+'-1'
-    meta={'version':version,'source':source,'toolkit':toolkit,'workflow':'.github/workflows/build-packages.yml','job':'build',
-          'build_head':PLACEHOLDER,'artifact':'lawn-launcher-preview-x86_64','source_checks':proof,'integrated':True,
-          'native':{'cargo_lock_sha256':digest(lock),'files':files,'notices':notices}}
-    p.native_receipts(meta,'lawn-launcher')
-    return meta
+def settings_preferences_dependency(deps,packages=None,framework=None):
+    dep=deps.get('lawn-preferences')
+    require(isinstance(dep,dict) and dep.get('default-features') is False
+            and dep.get('features',[])==[] and dep.get('optional',False) is False
+            and dep.get('git') in ('https://github.com/os-medusa/lawn-framework',
+                                   'https://github.com/os-medusa/lawn-framework.git'),
+            'Settings preferences must remain the read-only Framework dependency')
+    if packages is not None:
+        require(git_dependency_revision(dep,packages,'lawn-preferences','os-medusa/lawn-framework')==framework,
+                'Settings preferences locked to a different Framework revision')
 
 
 def settings_metadata(old, source, proof, read=source_file):
@@ -309,6 +273,7 @@ def settings_metadata(old, source, proof, read=source_file):
         return found[0]
     toolkit=git_dependency_revision(deps['lawn-toolkit'],packages,'lawn-toolkit',TOOLKIT_REPO)
     framework=git_dependency_revision(deps['lawn-clients'],packages,'lawn-clients','os-medusa/lawn-framework')
+    settings_preferences_dependency(deps,packages,framework)
     for name in ('gpui-fast','gpui-fast-platform','gpui-fast-linux'):
         package=one(name)
         require(package['version']=='0.1.24' and package.get('source')=='registry+https://github.com/rust-lang/crates.io-index' and p.HEX.fullmatch(package.get('checksum','')), 'Unqualified Settings GPUI identity')
@@ -322,7 +287,7 @@ def settings_metadata(old, source, proof, read=source_file):
         b=one('gpui-base')
         require(b['version']=='1.1.0' and b.get('checksum')==BASE_SHA, 'Unqualified Settings gpui-base')
         notices[p.GPUI_BASE_NOTICE]=p.GPUI_BASE_NOTICE_SHA
-    notices.update(selection_notice(packages,own,read))
+    notices.update(settings_source_notice(packages,own))
     version=next_version(old['version'],source) if old else '0.1.0.r1.'+source[:12]+'-1'
     meta={'version':version,'source':source,'toolkit':toolkit,'framework':framework,
           'workflow':'.github/workflows/'+SHELL_FLOW,'job':'arch-preview (settings)',
@@ -405,10 +370,81 @@ def compositor_snapshot_payload(meta):
 
 
 def compositor_package_name(recipe):
-    names = re.findall(r'^pkgname=(.*)$', recipe.decode(), re.M)
+    text=recipe.decode()
+    names = re.findall(r'^pkgname=(.*)$', text, re.M)
+    if names==["('compositor')"]:
+        require(re.findall(r'^pkgbase=(.*)$',text,re.M)==['compositor'],
+                'Unsupported canonical compositor package base')
+        return 'compositor'
     require(len(names) == 1 and names[0] in ('lawn-compositor', 'compositor'),
             'Unsupported compositor package name')
     return names[0]
+
+
+def canonical_compositor_source(manifest,recipe):
+    text=recipe.decode()
+    require('unified-shell-candidate' not in manifest.get('features',{})
+            and compositor_package_name(recipe)=='compositor'
+            and re.findall(r'^pkgname=(.*)$',text,re.M)==["('compositor')"]
+            and text.count('package_compositor() {\n')==1
+            and text.count("  depends+=('lawn-shell')\n")==1
+            and text.index("  depends+=('lawn-shell')\n") > text.index('package_compositor() {\n'),
+            'Canonical compositor source and required Shell package contract missing')
+
+
+SHELL_WIRE = frozenset({
+    'src/fast/lawn_display_instance/lawn-display-instance-v1.xml',
+    *('src/fast/lawn_shell_host/'+name for name in (
+        'cutefish-global-menu-v1.xml','cutefish-panel-appearance-v1.xml',
+        'lawn-dock-preview-v1.xml','lawn-shell-geometry-observer-v1.xml',
+        'lawn-shell-role-v1.xml','lawn-status-host-v1.xml','lawn-toplevel-task-v1.xml'))})
+
+
+def shell_wire_xml(shell,read=source_file):
+    optional_apps.validate('lawn-shell',shell)
+    # Only exact existing reviewed overlay inputs; no general protocol waiver.
+    expected=shell['native']['overlay_files']
+    xml={}
+    for path,sha in expected.items():
+        data=read(TOOLKIT_REPO,shell['toolkit'],path)
+        require(digest(data)==sha,'Different exact Shell overlay input')
+        if not path.endswith('.patch'):continue
+        lines=data.splitlines(keepends=True)
+        for i,line in enumerate(lines):
+            if not line.startswith((b'--- ',b'+++ ')) or not line.rstrip().endswith(b'.xml'):
+                continue
+            require(line.startswith(b'+++ b/') and i>0 and lines[i-1]==b'--- /dev/null\n',
+                    'Shell protocol XML requires reviewed compatible source')
+            name=line[len(b'+++ b/'):].rstrip(b'\n').decode('ascii')
+            require(name in SHELL_WIRE and name not in xml,'Unexpected Shell wire contract')
+            header=re.fullmatch(rb'@@ -0,0 \+1,(\d+) @@\n',lines[i+1])
+            require(header is not None,'Incomplete Shell wire source')
+            count=int(header[1]);contents=lines[i+2:i+2+count]
+            require(len(contents)==count and all(x.startswith(b'+') for x in contents),'Incomplete Shell wire source')
+            xml[name]=b''.join(x[1:] for x in contents)
+    require(set(xml)==SHELL_WIRE,'Incomplete Shell wire contract')
+    return xml
+
+
+def require_desktop_sources(lawn,read=source_file):
+    comp=lawn['lawn-compositor'];shell=lawn['lawn-shell'];settings=lawn['lawn-settings']
+    comp_repo=source_repo('lawn-compositor')
+    canonical_compositor_source(tomllib.loads(read(comp_repo,comp['source'],'Cargo.toml').decode()),
+                                read(comp_repo,comp['source'],'packaging/arch/PKGBUILD'))
+    settings_manifest=tomllib.loads(read(source_repo('lawn-settings'),settings['source'],'Cargo.toml').decode())
+    require('lawn-launcher-selection' not in settings_manifest.get('dependencies',{}),
+            'Canonical Settings cannot depend on retired Launcher')
+    settings_preferences_dependency(settings_manifest.get('dependencies',{}))
+    require(not any('lawn-preferences/' in item or 'lawn-preferences?/' in item
+                    for values in settings_manifest.get('features',{}).values() for item in values),
+            'Settings may not enable additional preferences features')
+    require(settings['native']['notices'].get(p.LAUNCHER_SELECTION_NOTICE)==p.LAUNCHER_SELECTION_NOTICE_SHA
+            and digest(read(source_repo('lawn-settings'),settings['source'],p.LAUNCHER_SELECTION_NOTICE))
+                ==p.LAUNCHER_SELECTION_NOTICE_SHA,
+            'Canonical Settings retained source notice mismatch')
+    for name,data in shell_wire_xml(shell,read).items():
+        require(read(comp_repo,comp['source'],'protocols/'+Path(name).name)==data,
+                'Different exact compositor/Shell wire contract: '+name)
 
 
 def optional_app_metadata(name, old, source, proof, read=source_file):
@@ -463,17 +499,19 @@ def calculator_metadata(old,source,proof,read=source_file,resolved_refs=None):
 
 
 def build_metadata(name, old, source, proof, read=source_file, resolved_refs=None):
+    require(name in ORDER,'Retired or unknown source package cannot be planned')
     if name==calculator.NAME: return calculator_metadata(old,source,proof,read,resolved_refs)
     if name in optional_apps.NAMES: return optional_app_metadata(name,old,source,proof,read)
     if name=='lawn-settings': return settings_metadata(old,source,proof,read)
-    if name=='lawn-launcher': return launcher_metadata(old,source,proof,read,resolved_refs)
     repo = source_repo(name)
     def own(path): return read(repo, source, path)
     meta = copy.deepcopy(old)
     meta.update(source=source, version=next_version(old['version'], source), build_head=PLACEHOLDER, source_checks=proof)
     if name == 'lawn-compositor':
         manifest = tomllib.loads(own('Cargo.toml').decode())
-        actual = compositor_package_name(own('packaging/arch/PKGBUILD'))
+        recipe=own('packaging/arch/PKGBUILD')
+        canonical_compositor_source(manifest,recipe)
+        actual = compositor_package_name(recipe)
         require(p.actual_package_name(name, old) != 'compositor' or actual == 'compositor',
                 'Refusing compositor package name reversal')
         meta.pop('package_name', None)
@@ -506,52 +544,7 @@ def build_metadata(name, old, source, proof, read=source_file, resolved_refs=Non
             compositor_snapshot_payload(meta)
         p.compositor_receipt(meta)
         return meta
-    prep = own('scripts/prepare-deps.sh')
-    selected_toolkit=resolved_refs['toolkit'] if resolved_refs is not None else None
-    selected_framework=resolved_refs['framework'] if resolved_refs is not None else None
-    if resolved_refs is not None:
-        require(all(isinstance(ref,str) and REV.fullmatch(ref) for ref in (selected_toolkit,selected_framework)),
-                'Invalid prepared dependency receipt')
-    meta['toolkit'] = toolkit_from_prepare(prep, r'^toolkit=([0-9a-f]{40})$',selected_toolkit)
-    meta['framework'] = framework_from_prepare(prep,selected_framework)
-    kind = name.removeprefix('lawn-')
-    native = meta['native']
-    native['gpui_patch_sha256'] = digest(own(f'patches/gpui-fast-linux-0.1.24-{kind}-native.patch'))
-    lock = own('Cargo.lock')
-    native['cargo_lock_sha256'] = digest(lock)
-    packages = tomllib.loads(lock.decode())['package']
-    base = [i for i in packages if i['name'] == 'gpui-base']
-    require(not base or (len(base) == 1 and base[0]['version'] == '1.1.0' and base[0].get('checksum') == BASE_SHA),
-            'Unqualified gpui-base dependency change')
-    # Every non-archive notice comes directly from the exact source input.
-    notices = {}
-    _, expected, _ = p.native_policy(name)
-    for key in expected:
-        if key == 'gpui-fast-linux/LICENSE': notices[key] = old['native']['notices'][key]
-        elif key.startswith(name + '/'): notices[key] = digest(own(key.split('/',1)[1]))
-        elif key.startswith('lawn-toolkit/'):
-            notices[key] = digest(read('os-medusa/lawn-toolkit', meta['toolkit'], key.split('/',1)[1]))
-        elif key.startswith('lawn-framework/'):
-            notices[key] = digest(read('os-medusa/lawn-framework', meta['framework'], key.split('/',1)[1]))
-        elif key.startswith('LICENSES/'): notices[key] = digest(own(key))
-        elif key == 'artwork/source-manifest.tsv' and kind == 'dock':
-            notices[key] = digest(''.join(f'{digest(own(path))}  {path}\n' for path in ('assets/application-missing.svg','assets/launchpad.svg')).encode())
-        elif key == 'artwork/README.md' and kind == 'dock': notices[key] = digest(own('assets/README.md'))
-        elif key.startswith('artwork/') and kind == 'panel': notices[key] = digest(own('assets/cutefish/' + key.split('/',1)[1]))
-        else: raise RuntimeError('Unreviewed notice path: ' + key)
-    if base:
-        notices[p.GPUI_BASE_NOTICE] = p.GPUI_BASE_NOTICE_SHA
-        if kind == 'dock':
-            # Dock packages all source-owned LICENSES/*.txt notices as well.
-            source_notice = digest(own(p.GPUI_BASE_SOURCE_NOTICE))
-            require(source_notice == p.GPUI_BASE_NOTICE_SHA, 'Unqualified gpui-base source notice')
-            notices[p.GPUI_BASE_SOURCE_NOTICE] = source_notice
-    if name=='lawn-dock': notices.update(selection_notice(packages,own,read))
-    native['notices'] = notices
-    native['artwork_manifest_sha256'] = notices['artwork/source-manifest.tsv']
-    p.native_receipts(meta, name)
-    return meta
-
+    raise RuntimeError('Unsupported active package')
 
 def change_plan(plan, name, new, record):
     result = copy.deepcopy(plan)

@@ -107,6 +107,8 @@ def upgrades():
 def active_upgrade():
     configured = upgrades()
     selected = PLAN.get("active_upgrade")
+    if "active_upgrade" in PLAN and selected is None:
+        return None
     if not configured:
         require(selected is None, "No configured active upgrade")
         return None
@@ -133,6 +135,8 @@ def upgrading_component(digest):
 def adding_component(digest):
     match = []
     for name in ("lawn-settings", "lawn-launcher"):
+        if name not in LAWN:
+            continue
         base = PLAN.get("initial_" + name.removeprefix("lawn-") + "_base")
         if base is not None:
             require(HEX.fullmatch(base) and name in LAWN, "Invalid initial package base")
@@ -203,7 +207,8 @@ def retired_names(catalog):
     # Every approved previous generation is retired except the one still
     # active in this exact pre-upgrade catalog. Never collapse by component.
     return tuple(transition for transition, upgrade in upgrades().items()
-                 if catalog[component_for(transition)]["version"] != upgrade["previous"]["version"])
+                 if component_for(transition) not in catalog
+                 or catalog[component_for(transition)]["version"] != upgrade["previous"]["version"])
 
 
 def retired_fields(catalog):
@@ -694,7 +699,7 @@ def compositor_graph_digest(metadata):
     return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest()
 
 
-COMPOSITOR_DEPENDS = frozenset("libdrm mesa libglvnd wayland libxkbcommon libinput seatd libxcb icu fontconfig freetype2 harfbuzz pam systemd-libs xorg-xwayland dbus noto-fonts noto-fonts-cjk noto-fonts-emoji".split())
+COMPOSITOR_DEPENDS = frozenset("libdrm mesa libglvnd wayland libxkbcommon libinput seatd libxcb icu fontconfig freetype2 harfbuzz pam systemd-libs xorg-xwayland dbus noto-fonts noto-fonts-cjk noto-fonts-emoji lawn-shell".split())
 COMPOSITOR_ELFS = frozenset({"usr/bin/lawn-compositor", "usr/bin/lawn-session",
     "usr/libexec/lawn-compositor/cutefish-auth-helper", "usr/lib/lawn-compositor/bin/cutefish-displayctl",
     "usr/lib/lawn-compositor/bin/cutefish-screenshot"})
@@ -788,14 +793,8 @@ def verify_compositor_pkginfo(info, meta):
 def verify_compositor_package(path, info, meta):
     # Independent signing admission: exact profile and payload, never execute it.
     compositor_receipt(meta)
-    verify_compositor_pkginfo(info, meta)
-    verify_compositor_payload(path, meta)
-
-
-def verify_compositor_payload(path, meta):
-    # Payload ownership/layout only; caller must first validate its exact
-    # package identity, recipe/source receipt, and package metadata.
     policy = meta["compositor"]
+    verify_compositor_pkginfo(info, meta)
     expected_elfs, expected_links = compositor_elfs(meta), compositor_links(meta)
     layout, seen, hashes, links, elfs = [], set(), {}, {}, set()
     manifest = None
@@ -1358,7 +1357,7 @@ def main():
     parser.add_argument("--integrated-component",default="")
     parser.add_argument("--integrated-artifact-id",default="")
     parser.add_argument("--integrated-artifact-digest",default="")
-    for name in set(LAWN) | {"lawn-settings", "lawn-launcher"}:
+    for name in set(LAWN):
         parser.add_argument("--" + name.removeprefix("lawn-") + "-run-id", default="")
     args = parser.parse_args()
     if args.command == "prepare":

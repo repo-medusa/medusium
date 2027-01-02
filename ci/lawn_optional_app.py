@@ -1,7 +1,7 @@
-"""Exact package policy for separately installable Lawn Shell and Auth.
+"""Exact package policy for Lawn Shell and Auth.
 
-These packages contain no launch unit, session entry, PAM config, privilege
-grant or install hook. The existing compositor/session remains the owner.
+No launch unit, session entry, PAM config, privilege grant or install hook:
+normal Shell startup belongs to the compositor/session owner.
 """
 import hashlib
 import json

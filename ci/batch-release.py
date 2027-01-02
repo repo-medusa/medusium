@@ -23,9 +23,12 @@ sync = importlib.import_module("sync-lawn-main")
 ROOT = Path(__file__).resolve().parent.parent
 KEY = ROOT / 'ci/medusium-key.asc'
 META_NAME = 'lawn-desktop'
-META_DEPENDS = frozenset({'lawn-compositor', 'lawn-dock', 'lawn-panel', 'lawn-launcher', 'lawn-settings'})
+RETIRED_SHELL = frozenset({'lawn-dock', 'lawn-panel', 'lawn-launcher'})
+META_DEPENDS = frozenset({'compositor', 'lawn-shell', 'lawn-settings'})
+META_LOGICAL_DEPENDS = frozenset({'lawn-compositor', 'lawn-shell', 'lawn-settings'})
+CANONICAL_DESKTOP = META_LOGICAL_DEPENDS | {META_NAME}
 META_RECIPE = ROOT / 'packaging/lawn-desktop/PKGBUILD'
-META_VERSION = '0.0.1-1'
+META_VERSION = '0.0.2-1'
 # The metapackage has no upstream source tree; bind provenance to its recipe.
 META_SOURCE = hashlib.sha1(f'blob {META_RECIPE.stat().st_size}\0'.encode() + META_RECIPE.read_bytes()).hexdigest()
 CATALOG = {**p.PACKAGES, **bundle_full.catalog(p.PLAN["bundle_suite"]), META_NAME: {'version': META_VERSION, 'source': META_SOURCE, 'source_kind': 'recipe-blob'}}
@@ -35,6 +38,7 @@ PROOF = 'lawn-provenance.json'
 
 
 def selected_source_metadata(name, old, source, snapshot, resolved_root):
+    p.require(name in sync.ORDER,'Retired or unknown source package')
     repo = sync.source_repo(name)
     if snapshot is not None:
         record = snapshot.get(name, {})
@@ -72,7 +76,11 @@ def selected_source_metadata(name, old, source, snapshot, resolved_root):
             return data
         return sync.source_file(r,sha,path)
     key = 'compositor' if name == 'lawn-compositor' else 'native'
-    if old and old['source']==source and old_actual==actual and old.get('lock_origin')=='generated' and (
+    # A current source/lock does not allow changing an already planned
+    # package's required source-owned notice under the same version.
+    notice_current=(name!='lawn-settings' or (old or {}).get('native',{}).get('notices',{}).get(p.LAUNCHER_SELECTION_NOTICE)
+                    ==p.LAUNCHER_SELECTION_NOTICE_SHA)
+    if notice_current and old and old['source']==source and old_actual==actual and old.get('lock_origin')=='generated' and (
         old[key]['cargo_lock_sha256']==receipt['cargo_lock_sha256'] and
         old.get('toolkit')==refs['toolkit'] and old.get('framework')==refs['framework']):
         return None
@@ -129,6 +137,7 @@ def select_bundle_plan(old, snapshot_path):
 def plan():
     result = copy.deepcopy(p.PLAN)
     failed = False
+    canonical_failed = False
     bundle_accepted = False
     resolved_root=Path('resolved-locks')
     snapshot_path=resolved_root/'snapshot.json'
@@ -151,14 +160,17 @@ def plan():
                 continue
             new.update(workflow='.github/workflows/build-packages.yml', job='build', integrated=True)
             result['lawn'][name] = new
-            if name == 'lawn-compositor':
-                (ROOT/'packaging/lawn-compositor/source-revision').write_text(source+'\n')
-                (ROOT/'packaging/lawn-compositor/source-qualification.json').write_text(json.dumps(new['source_checks'],indent=2)+'\n')
             print(f'{name}: {source[:12]} -> {new["version"]}', flush=True)
         except Exception as error:
             failed = True
+            canonical_failed |= name in META_LOGICAL_DEPENDS
             print(f'::warning::{name}: cannot update source pin: {error}', flush=True)
+    p.require(not canonical_failed,'Incomplete canonical desktop source plan')
+    sync.require_desktop_sources(result['lawn'])
     if result != p.PLAN:
+        selected=result['lawn']['lawn-compositor']
+        (ROOT/'packaging/lawn-compositor/source-revision').write_text(selected['source']+'\n')
+        (ROOT/'packaging/lawn-compositor/source-qualification.json').write_text(json.dumps(selected['source_checks'],indent=2)+'\n')
         sync.PLAN_PATH.write_text(json.dumps(result,indent=2)+'\n')
     with open(os.environ['GITHUB_OUTPUT'],'a') as out:
         print(f'plan_failed={str(failed).lower()}',file=out)
@@ -175,7 +187,7 @@ def database(path):
             d = p.parse_desc(f.read())
             actual, version, filename, digest = (d[k][0] for k in ('%NAME%','%VERSION%','%FILENAME%','%SHA256SUM%'))
             name = p.logical_package_name(actual)
-            p.require(name in NAMES and name not in result and FILENAME.fullmatch(filename)
+            p.require(name in set(NAMES)|RETIRED_SHELL and name not in result and FILENAME.fullmatch(filename)
                       and filename == f'{actual}-{version}-x86_64.pkg.tar.zst'
                       and p.HEX.fullmatch(digest), 'Malformed or duplicate signed package database')
             result[name] = {'version':version,'filename':filename,'sha256':digest}
@@ -255,7 +267,10 @@ def verify_package(path, name):
     deps = re.findall(r'^depend = (.*)$', info, re.M)
     p.require(len(deps) == len(META_DEPENDS) and set(deps) == META_DEPENDS,
               'Unexpected metapackage dependencies')
-    p.require(not re.search(r'^(?:optdepend|provides|conflict|replaces|backup|install) = ', info, re.M),
+    conflicts = re.findall(r'^conflict = (.*)$', info, re.M)
+    p.require(len(conflicts)==len(RETIRED_SHELL) and set(conflicts)==RETIRED_SHELL,
+              'Unexpected metapackage conflicts')
+    p.require(not re.search(r'^(?:optdepend|provides|replaces|backup|install) = ', info, re.M),
               'Unexpected metapackage metadata')
     files = p.command('tar', '--zstd', '-tf', str(path)).splitlines()
     p.require(set(files) == {'.PKGINFO', '.BUILDINFO', '.MTREE'},
@@ -298,9 +313,6 @@ def verify_lock_sidecar(folder, info):
 
 def compile_package(name, folder):
     script, args = {
-        'lawn-launcher': ('build-lawn-launcher.sh', []),
-        'lawn-dock': ('build-lawn-shell.sh', ['dock']),
-        'lawn-panel': ('build-lawn-shell.sh', ['panel']),
         'lawn-settings': ('build-lawn-settings.sh', []),
         'lawn-compositor': ('build-lawn-preview.sh', []),
         'lawn-shell': ('build-lawn-optional-app.sh', ['lawn-shell']),
@@ -446,8 +458,10 @@ def build():
                         # Numeric generation is monotonic; never downgrade a signed feed.
                         require_newer(name, desired['version'], previous['version'])
                     if name == META_NAME:
-                        p.require(all(status[dep]['state'] != 'failed' for dep in META_DEPENDS),
-                                  'Metapackage dependencies are not available')
+                        p.require(all(status[dep]['state'] in ('built','cached')
+                                      and status[dep]['filename']==package_filename(dep)
+                                      for dep in META_LOGICAL_DEPENDS),
+                                  'Exact canonical metapackage dependencies are not available')
                     filename=compile_package(name,folder)
                     state='built'
                 except Exception as error:
@@ -469,6 +483,30 @@ def build():
         (out/'status.json').write_text(json.dumps(status,indent=2)+'\n')
     finally:
         verifier.close()
+
+
+def require_desktop_cohort(status):
+    # No fallback or partial migration of the canonical desktop: if any
+    # selected package failed, do not publish over the current signed feed.
+    p.require(p.actual_package_name('lawn-compositor',CATALOG['lawn-compositor'])=='compositor',
+              'Canonical compositor package required')
+    for name in CANONICAL_DESKTOP:
+        row=status.get(name,{})
+        p.require(row.get('state') in ('built','cached')
+                  and row.get('filename')==package_filename(name),
+                  'Exact canonical desktop package failed: '+name)
+
+
+def verify_cached_desktop(name,path,known,entry):
+    desired=CATALOG[name]
+    check_provenance_entry(name,known,entry)
+    p.require(all(known.get(key)==desired.get(key) for key in
+                  ('source','version','toolkit','framework','license_profile','source_kind'))
+              and p.actual_package_name(name,known)==p.actual_package_name(name,desired),
+              'Cached canonical package provenance differs from selected plan: '+name)
+    p.require(generated_lock_info(name,path.name,known,prior=True)==generated_lock_info(name,path.name,desired),
+              'Cached canonical package lock differs from selected plan: '+name)
+    verify_package(path,name)
 
 
 def stage():
@@ -493,6 +531,7 @@ def stage():
         status=json.loads((incoming/'status.json').read_text())
         p.require(set(status)==set(NAMES),'Incomplete build manifest')
         validate_bundle_status(status,old,prior)
+        require_desktop_cohort(status)
         all_info={}
         sums=[]
         complete=os.environ.get('PLAN_FAILED')!='true'
@@ -506,7 +545,7 @@ def stage():
             p.require(FILENAME.fullmatch(filename), 'Unsafe package filename')
             source=incoming/name/filename
             if name == META_NAME:
-                p.require(META_DEPENDS <= all_info.keys(), 'Metapackage dependencies missing from publication')
+                p.require(META_LOGICAL_DEPENDS <= all_info.keys(), 'Metapackage dependencies missing from publication')
             if state=='built':
                 p.require(filename==package_filename(name)
                           and (name not in old or filename!=old[name]['filename']), 'Unexpected package build')
@@ -519,10 +558,8 @@ def stage():
                 p.require(state in ('cached','fallback') and name in old
                           and filename==old[name]['filename'],'Wrong signed cache/fallback')
                 validate_cached(incoming/name,old[name],verifier)
-                if name == META_NAME and state == 'cached':
-                    verify_package(source, name)
-                    p.require(prior[name]['source'] == META_SOURCE,
-                              'Metapackage recipe changed without version bump')
+                if name in CANONICAL_DESKTOP and state=='cached':
+                    verify_cached_desktop(name,source,prior[name],old[name])
                 shutil.copyfile(str(source)+'.sig',repo/(filename+'.sig'))
                 if name!='bundle-portal' or not bundle_full.legacy_portal(old[name],p.PLAN):
                     known=prior[name]

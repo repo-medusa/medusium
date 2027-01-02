@@ -1,12 +1,13 @@
 # Maintainer: Medusium
-pkgname=lawn-desktop
-pkgver=0.0.1
+pkgbase=lawn-desktop
+pkgname=('lawn-desktop')
+pkgver=0.0.2
 pkgrel=1
-pkgdesc='Lawn desktop session metapackage (transitional)'
+pkgdesc='Lawn desktop session metapackage'
 arch=('x86_64')
 url='https://github.com/repo-medusa/medusium'
 license=('MIT')
-depends=('lawn-compositor' 'lawn-dock' 'lawn-panel' 'lawn-launcher' 'lawn-settings')
-package() {
-    :
+package_lawn-desktop() {
+    depends=('compositor' 'lawn-shell' 'lawn-settings')
+    conflicts=('lawn-dock' 'lawn-panel' 'lawn-launcher')
 }

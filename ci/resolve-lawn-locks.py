@@ -35,6 +35,7 @@ def head(root):
 
 
 def resolve_package(output,name,source):
+    sync.require(name in sync.ORDER,'Retired or unknown source package')
     repo = sync.source_repo(name)
     # The signed package pipeline is Linux x86_64; resolve with its exact
     # compiler and preparation steps. No source builds are executed.
@@ -48,21 +49,6 @@ def resolve_package(output,name,source):
         env['CARGO_NET_GIT_FETCH_WITH_CLI']='true'
         env['RUSTUP_TOOLCHAIN']=RUST
         toolkit=framework=None
-        if name in ('lawn-launcher','lawn-dock','lawn-panel'):
-            prep=(root/'scripts/prepare-deps.sh').read_bytes()
-            toolkit=sync.toolkit_from_prepare(prep,
-                r'^revision=([0-9a-f]{40})$' if name=='lawn-launcher' else r'^toolkit=([0-9a-f]{40})$')
-            if name=='lawn-launcher':
-                env['LAWN_TOOLKIT_REV']=toolkit
-            else:
-                component=name.removeprefix('lawn-').upper()
-                framework=sync.framework_from_prepare(prep)
-                env[f'LAWN_{component}_TOOLKIT_REV']=toolkit
-                env[f'LAWN_{component}_FRAMEWORK_REV']=framework
-            run('bash','scripts/prepare-deps.sh',cwd=root,env=env)
-            sync.require(head(root/'deps/lawn-toolkit')==toolkit,'Wrong prepared Toolkit revision')
-            if framework:
-                sync.require(head(root/'deps/lawn-framework')==framework,'Wrong prepared Framework revision')
         if name==sync.calculator.NAME:
             prep=(root/'scripts/prepare-native-deps.sh').read_bytes()
             toolkit=sync.toolkit_from_prepare(prep,r'^toolkit_commit=([0-9a-f]{40})$')

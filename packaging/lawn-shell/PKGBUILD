@@ -1,6 +1,6 @@
 # Maintainer: Medusium
 pkgname=lawn-shell
-pkgdesc='Lawn single-process desktop shell (experimental, no automatic session activation)'
+pkgdesc='Lawn single-process desktop shell'
 arch=('x86_64')
 url="https://github.com/os-medusa/$pkgname"
 license=('GPL-3.0-only' 'BSD-3-Clause' 'MIT' 'Apache-2.0')

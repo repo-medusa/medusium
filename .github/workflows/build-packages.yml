@@ -12,19 +12,6 @@ on:
         options:
           - github
           - avrea
-      release_mode:
-        description: 'Ordinary Medusium or explicitly selected Unified candidate'
-        required: true
-        default: ordinary
-        type: choice
-        options:
-          - ordinary
-          - unified-candidate
-      confirm:
-        description: 'For Unified candidate only, enter medusium-unified-candidate-0.1.1.r28.eb53d7bc2a4e.unified-1'
-        required: false
-        default: ''
-        type: string
   schedule:
     - cron: '*/20 * * * *'
 
@@ -35,7 +22,7 @@ concurrency:
 
 jobs:
   resolve:
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.release_mode == 'ordinary')
+    if: github.ref == 'refs/heads/main'
     runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.build_runner == 'avrea' && 'avrea-ubuntu-24.04-8-vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:
@@ -58,7 +45,7 @@ jobs:
 
   prepare:
     needs: resolve
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.release_mode == 'ordinary')
+    if: github.ref == 'refs/heads/main'
     runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.build_runner == 'avrea' && 'avrea-ubuntu-24.04-8-vcpu' || 'ubuntu-latest' }}
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.build_runner == 'avrea' && 115 || 360 }}
     permissions:
@@ -158,71 +145,3 @@ jobs:
     steps:
       - id: pages
         uses: actions/deploy-pages@v5
-
-  # Explicit candidate: no ordinary source update or Pages deployment.
-  # The build admission reads the actual dispatch payload and rejects
-  # missing/wrong confirmation before any package build.
-  candidate_build:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.release_mode == 'unified-candidate'
-    runs-on: ubuntu-latest
-    timeout-minutes: 350
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - run: python3 ci/release-unified-candidate.py build
-      - uses: actions/upload-artifact@v7
-        with:
-          name: exact-unified-candidate-build
-          path: candidate-incoming/
-          if-no-files-found: error
-
-  candidate_sign:
-    needs: candidate_build
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.release_mode == 'unified-candidate'
-    environment: signing
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      # This workflow's own trusted build artifact, no external run/source input.
-      - uses: actions/download-artifact@v8
-        with:
-          name: exact-unified-candidate-build
-          path: candidate-incoming
-      - run: bash ci/sign-batch.sh unified-candidate
-        env:
-          SIGNING_KEY: ${{ secrets.MEDUSA_SIGNING_KEY }}
-      - uses: actions/upload-artifact@v7
-        with:
-          name: exact-unified-candidate-signed
-          path: candidate-release/
-          if-no-files-found: error
-
-  candidate_publish:
-    needs: candidate_sign
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.release_mode == 'unified-candidate'
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
-        with:
-          name: exact-unified-candidate-signed
-          path: candidate-release
-      - run: python3 ci/release-unified-candidate.py publish
-        env:
-          GH_TOKEN: ${{ github.token }}

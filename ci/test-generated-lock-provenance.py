@@ -22,7 +22,7 @@ class GeneratedProvenanceTests(unittest.TestCase):
             batch.generated_lock_info(NAME, FILENAME, {'lock_filename':'bad'}, prior=True)
 
     def test_generated_receipt_binds_exact_package_filename(self):
-        meta = {'lock_origin':'generated','native':{'cargo_lock_sha256':SHA}}
+        meta = {'lock_origin':'generated','native':{'cargo_lock_sha256':SHA,'notices':{batch.p.LAUNCHER_SELECTION_NOTICE:batch.p.LAUNCHER_SELECTION_NOTICE_SHA}}}
         info = batch.generated_lock_info(NAME, FILENAME, meta)
         self.assertEqual(info, {'lock_origin':'generated','lock_filename':FILENAME+'.Cargo.lock','cargo_lock_sha256':SHA})
         self.assertEqual(batch.generated_lock_info(NAME,FILENAME,info,prior=True),info)
@@ -95,7 +95,7 @@ class GeneratedProvenanceTests(unittest.TestCase):
     def test_plan_uses_generated_bytes_and_bumps_only_on_change(self):
         source='a'*40; toolkit='b'*40; framework='c'*40
         old={'source':source,'toolkit':toolkit,'framework':framework,'version':'0.1.0.r5.aaaaaaaaaaaa-1',
-             'lock_origin':'generated','native':{'cargo_lock_sha256':SHA}}
+             'lock_origin':'generated','native':{'cargo_lock_sha256':SHA,'notices':{batch.p.LAUNCHER_SELECTION_NOTICE:batch.p.LAUNCHER_SELECTION_NOTICE_SHA}}}
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             receipt=write_generated_lock(root,NAME,source,LOCK,toolkit=toolkit,framework=framework)
@@ -103,6 +103,12 @@ class GeneratedProvenanceTests(unittest.TestCase):
             snapshot={NAME:record}
             with patch.object(batch.sync,'source_has_lock',return_value=False):
                 self.assertIsNone(batch.selected_source_metadata(NAME,old,source,snapshot,root))
+                missing_notice={**old,'native':{'cargo_lock_sha256':SHA}}
+                qualified={**old,'version':'0.1.0.r6.aaaaaaaaaaaa-1'}
+                with patch.object(batch.sync,'build_metadata',return_value=qualified) as rebuild:
+                    actual=batch.selected_source_metadata(NAME,missing_notice,source,snapshot,root)
+                    self.assertEqual(actual['version'],qualified['version'])
+                    rebuild.assert_called_once()
                 def build_meta(name, previous, source_actual, proof, read, refs):
                     self.assertEqual(read('os-medusa/'+name,source_actual,'Cargo.lock'),LOCK)
                     self.assertEqual(refs,{'toolkit':toolkit,'framework':framework})
@@ -133,7 +139,7 @@ class GeneratedProvenanceTests(unittest.TestCase):
                 build.assert_not_called()
 
     def test_sidecar_must_match_generated_lock(self):
-        meta = {'lock_origin':'generated','native':{'cargo_lock_sha256':SHA}}
+        meta = {'lock_origin':'generated','native':{'cargo_lock_sha256':SHA,'notices':{batch.p.LAUNCHER_SELECTION_NOTICE:batch.p.LAUNCHER_SELECTION_NOTICE_SHA}}}
         info = batch.generated_lock_info(NAME,FILENAME,meta)
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

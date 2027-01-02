@@ -267,9 +267,9 @@ class AppTests(unittest.TestCase):
                             batch.selected_source_metadata(name,None,SOURCE,val,root)
 
 
-    def test_new_apps_not_automatic_desktop_dependencies(self):
+    def test_canonical_shell_required_auth_still_optional(self):
         self.assertTrue(set(app.NAMES)<=set(batch.NAMES))
-        self.assertFalse(set(app.NAMES)&batch.META_DEPENDS)
+        self.assertEqual(set(app.NAMES)&batch.META_DEPENDS,{'lawn-shell'})
 
     def test_optional_archive_exact_nonactivation_envelope(self):
         for name,scanner in [(n,False) for n in app.NAMES]+[("lawn-shell",True)]:

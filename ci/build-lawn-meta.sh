@@ -6,7 +6,7 @@ pacman -Syu --needed --noconfirm base-devel
 useradd --create-home --shell /bin/bash builder
 install -d -o builder -g builder /build
 install -m644 -o builder -g builder /src/packaging/lawn-desktop/PKGBUILD /build/PKGBUILD
-runuser -u builder -- bash -ec 'cd /build; makepkg --noconfirm --nodeps --nocheck'
+runuser -u builder -- bash -ec 'cd /build; makepkg --noconfirm --nocheck'
 mapfile -t pkgs < <(find /build -maxdepth 1 -type f -name 'lawn-desktop-*.pkg.tar.zst')
 [[ ${#pkgs[@]} == 1 ]]
 install -m644 "${pkgs[0]}" /out/
