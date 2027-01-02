@@ -10,8 +10,8 @@
   },
   "lawn": {
     "lawn-compositor": {
-      "version": "0.1.1.r27.47dd7b56e8a0-1",
-      "source": "47dd7b56e8a01db5efd452fc4c68fe51822657c4",
+      "version": "0.1.1.r28.eb53d7bc2a4e-1",
+      "source": "eb53d7bc2a4e76c5482965dd4c38c2255a606d81",
       "toolkit": "85f7dcd1fc710a57471da3f6140fc446ff237be4",
       "workflow": ".github/workflows/build-packages.yml",
       "job": "build",
@@ -25,7 +25,7 @@
         "verify_stage_sha256": "8b77016c94508c6d69da93f30441e30f23312392a0a1eeff97022be59353ebef",
         "reference_assets_sha256": "21de324c5ce3677e1d7e0b62f427654d44f11acc89d855ec2a535b041f9df80e",
         "install_manifest_sha256": "e30617f4a1ca77293fa7c4e15365f6acfdc6604bc646fb387dbe79c117ef3b53",
-        "cargo_manifest_sha256": "715caaae550774074a4085329e760080e660c495066e22e0ff122c1e78cf29f5",
+        "cargo_manifest_sha256": "0667ff47b4fa427d0bb393b4e35e086b9a92d0d272c0725769071a59f03b9937",
         "session_desktop_sha256": "13f8a0f5697d311ce793a9c0ebf7efbcf1e2b93d87942b032bab8f576dd24802",
         "session_desktop_validator_sha256": "7fa80eab020ea6976c9235cfaa4830b08782e350c9f13ee793659cfb7cf6f0e6",
         "renderer_profile_verifier_sha256": "10b5980d1653e68272d643d000046442b7f9225d5f2431c416a81904f10d2541",
@@ -33,7 +33,7 @@
         "fixed_payload_sha256": "1329edbcb3344c636dc59576f42aa337ee1d09dfcf4b6081075ae3121247896c"
       },
       "source_checks": {
-        "source": "47dd7b56e8a01db5efd452fc4c68fe51822657c4",
+        "source": "eb53d7bc2a4e76c5482965dd4c38c2255a606d81",
         "result": "not-run",
         "policy": "build-only"
       },
@@ -42,10 +42,10 @@
       "package_name": "compositor"
     },
     "lawn-dock": {
-      "version": "0.1.0.r15.57472a4d0296-1",
+      "version": "0.1.0.r16.57472a4d0296-1",
       "source": "57472a4d02962cc18830408e61dd389def2bf6e1",
-      "toolkit": "78f4ab5ce3bea5ae180be6e940d661c7900f1e61",
-      "framework": "3a424ef451262c5dd57fb13f1b39c90aac2050af",
+      "toolkit": "c2bbd4e4a7da8d2155a5079f91cf69039bb40852",
+      "framework": "3862078ea61fa42314467fad20b49a3a5588dde0",
       "workflow": ".github/workflows/build-packages.yml",
       "job": "build",
       "build_head": "MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED",
@@ -56,17 +56,17 @@
         "cargo_lock_sha256": "f0cc8640e3d2d7723f129099133cc8da1c64774a6eee8311aae01be3f8867b76",
         "artwork_manifest_sha256": "8c32936e4fc928b2f4406c4764e09dfa3b6ebfae3d2754ceb9d7638d4a90aadb",
         "notices": {
-          "lawn-dock/LICENSE": "ce60dfb19ff459b1ba074271397d9e33afd909414af613c755b54aec69d58ba2",
-          "LICENSES/GPUI-Apache-2.0.txt": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
-          "artwork/README.md": "ab473355655458f26f9f25f180e7e97eceedab3f60a4b9df2dbc55dc04e34b06",
-          "artwork/source-manifest.tsv": "8c32936e4fc928b2f4406c4764e09dfa3b6ebfae3d2754ceb9d7638d4a90aadb",
-          "lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt": "368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b",
           "lawn-framework/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "LICENSES/GPUI-Apache-2.0.txt": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
+          "lawn-dock/LICENSE": "ce60dfb19ff459b1ba074271397d9e33afd909414af613c755b54aec69d58ba2",
           "gpui-fast-linux/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
-          "lawn-toolkit/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
-          "LICENSES/Cutefish-compositor-BSD-3-Clause.txt": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
           "LICENSES/Chromium-BSD.txt": "368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b",
+          "LICENSES/Cutefish-compositor-BSD-3-Clause.txt": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "artwork/README.md": "ab473355655458f26f9f25f180e7e97eceedab3f60a4b9df2dbc55dc04e34b06",
+          "lawn-toolkit/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "artwork/source-manifest.tsv": "8c32936e4fc928b2f4406c4764e09dfa3b6ebfae3d2754ceb9d7638d4a90aadb",
           "LICENSES/Cutefish-BSD-3-Clause.txt": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt": "368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b",
           "gpui-base/LICENSE-APACHE": "d1b0449e5478c574ba4f686c2656df7fe77d66821a61f8b6ed3378a58ed9a811",
           "LICENSES/GPUI-Base-Apache-2.0.txt": "d1b0449e5478c574ba4f686c2656df7fe77d66821a61f8b6ed3378a58ed9a811",
           "LICENSES/Lawn-Launcher-BSD-3-Clause.txt": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba"
@@ -81,10 +81,10 @@
       "lock_origin": "generated"
     },
     "lawn-panel": {
-      "version": "0.1.0.r33.17cb4b3fa166-1",
+      "version": "0.1.0.r34.17cb4b3fa166-1",
       "source": "17cb4b3fa1664d4f4e1242086a50847a1a20bd6b",
-      "toolkit": "78f4ab5ce3bea5ae180be6e940d661c7900f1e61",
-      "framework": "3a424ef451262c5dd57fb13f1b39c90aac2050af",
+      "toolkit": "c2bbd4e4a7da8d2155a5079f91cf69039bb40852",
+      "framework": "3862078ea61fa42314467fad20b49a3a5588dde0",
       "workflow": ".github/workflows/build-packages.yml",
       "job": "build",
       "build_head": "MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED",
@@ -95,16 +95,16 @@
         "cargo_lock_sha256": "44bb606e00af6b9bc5308fedeb2e9bcee71d406a774a59155290dc9b98cfda25",
         "artwork_manifest_sha256": "e3d24e2a2169e23e33bb834598f8bf33aacc84ee6ab050c98d1af0db60b07ea4",
         "notices": {
-          "artwork/source-manifest.tsv": "e3d24e2a2169e23e33bb834598f8bf33aacc84ee6ab050c98d1af0db60b07ea4",
-          "lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt": "368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b",
           "lawn-framework/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
-          "artwork/NOTICE.md": "7a72720895c6598896c7a156fb78a60fd4be1933153ac9cbe7d15aa41126deb1",
           "gpui-fast-linux/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
-          "artwork/LICENSE.cutefish": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
-          "lawn-toolkit/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
           "lawn-panel/LICENSE": "ce60dfb19ff459b1ba074271397d9e33afd909414af613c755b54aec69d58ba2",
+          "artwork/LICENSE.cutefish": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
           "artwork/LICENSE.paper-CC-BY-SA-4.0": "7a8af68d18de818e54697230278c0ade42e6bac15d4116ef9560f74176431118",
+          "artwork/NOTICE.md": "7a72720895c6598896c7a156fb78a60fd4be1933153ac9cbe7d15aa41126deb1",
+          "lawn-toolkit/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "artwork/source-manifest.tsv": "e3d24e2a2169e23e33bb834598f8bf33aacc84ee6ab050c98d1af0db60b07ea4",
           "LICENSES/Cutefish-BSD-3-Clause.txt": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "lawn-framework/LICENSES/Chromium-BSD-3-Clause.txt": "368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b",
           "gpui-base/LICENSE-APACHE": "d1b0449e5478c574ba4f686c2656df7fe77d66821a61f8b6ed3378a58ed9a811"
         }
       },
@@ -117,21 +117,21 @@
       "lock_origin": "generated"
     },
     "lawn-settings": {
-      "version": "0.1.0.r11.97157e357115-1",
-      "source": "97157e3571159c22e475c822b494cba74f803c17",
-      "toolkit": "78f4ab5ce3bea5ae180be6e940d661c7900f1e61",
-      "framework": "3a424ef451262c5dd57fb13f1b39c90aac2050af",
+      "version": "0.1.0.r12.665b8fbd43a3-1",
+      "source": "665b8fbd43a3bace61a3b903a6e50e9e0ecf2e3a",
+      "toolkit": "c2bbd4e4a7da8d2155a5079f91cf69039bb40852",
+      "framework": "3862078ea61fa42314467fad20b49a3a5588dde0",
       "workflow": ".github/workflows/build-packages.yml",
       "job": "build",
       "build_head": "MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED",
       "artifact": "lawn-settings-preview-x86_64",
       "source_checks": {
-        "source": "97157e3571159c22e475c822b494cba74f803c17",
+        "source": "665b8fbd43a3bace61a3b903a6e50e9e0ecf2e3a",
         "result": "not-run",
         "policy": "build-only"
       },
       "native": {
-        "cargo_lock_sha256": "69f863defcd8e81f1d13b23e0ac3f87527ffd96c0335cb3ed8b15586beeca254",
+        "cargo_lock_sha256": "972a533cceb9cf13e5b418c5611a53fc0262c03e00ccf61909e6e06cef141835",
         "desktop_sha256": "732b97a29c514d1676682be94109cae5f0f4700330ec8afbd552f7d1f75d3b4e",
         "notices": {
           "LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
@@ -149,9 +149,9 @@
       "integrated": true
     },
     "lawn-launcher": {
-      "version": "0.1.0.r10.3c38bfe0fbce-1",
+      "version": "0.1.0.r11.3c38bfe0fbce-1",
       "source": "3c38bfe0fbce4ace05423070df918e8dc3c51b69",
-      "toolkit": "78f4ab5ce3bea5ae180be6e940d661c7900f1e61",
+      "toolkit": "c2bbd4e4a7da8d2155a5079f91cf69039bb40852",
       "workflow": ".github/workflows/build-packages.yml",
       "job": "build",
       "build_head": "MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED",
@@ -165,12 +165,12 @@
       "native": {
         "cargo_lock_sha256": "92b49da60948fc6726d4bd936c9ef9414fa8ecfcf5bc092b28e200ff05960ead",
         "files": {
-          "usr/share/dbus-1/services/ru.medusium.lawn.Launcher.FullScreen.service": "a367f8a1e46168ac1d10b874b0deaa72932032fa43d0d3af4aae841f402cb7f6",
-          "usr/share/applications/ru.medusium.lawn.Launcher.FullScreen.desktop": "0d8879e5dc24230761247f2e521d8eb6ad4a208a1f8d78ecbf64947296aca5f7",
-          "usr/share/dbus-1/interfaces/ru.medusium.lawn.Launcher1.xml": "a696c1a84764e2f8587b3c52f0883c3ff9a563b35928da2f2d3d9f26b2e7c057",
           "usr/share/dbus-1/services/ru.medusium.lawn.Launcher.Classic.service": "bfe9ff2ae8dc8c91701853a2ed18972b60c3bfb1bde13dd4f0324e4141c46530",
+          "usr/share/dbus-1/interfaces/ru.medusium.lawn.Launcher1.xml": "a696c1a84764e2f8587b3c52f0883c3ff9a563b35928da2f2d3d9f26b2e7c057",
+          "usr/share/applications/ru.medusium.lawn.Launcher.Classic.desktop": "c03ed422d413b32995ba2cbbc79f5d764beb9758ca1cc1f41f5cd08c3c26afb6",
+          "usr/share/applications/ru.medusium.lawn.Launcher.FullScreen.desktop": "0d8879e5dc24230761247f2e521d8eb6ad4a208a1f8d78ecbf64947296aca5f7",
           "usr/share/icons/hicolor/scalable/apps/ru.medusium.lawn.Launcher.svg": "aefddcc05b9e77816ae8335d8315aa23585a3d75cd129b453aab002a0b09988f",
-          "usr/share/applications/ru.medusium.lawn.Launcher.Classic.desktop": "c03ed422d413b32995ba2cbbc79f5d764beb9758ca1cc1f41f5cd08c3c26afb6"
+          "usr/share/dbus-1/services/ru.medusium.lawn.Launcher.FullScreen.service": "a367f8a1e46168ac1d10b874b0deaa72932032fa43d0d3af4aae841f402cb7f6"
         },
         "notices": {
           "LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
@@ -188,8 +188,8 @@
     },
     "lawn-auth": {
       "source": "79d26fe461e04946f0091c1b463a7cfc5187d708",
-      "version": "0.1.0.r5.79d26fe461e0-1",
-      "toolkit": "cad38aeec634536be42c576cf2e0b0dbc9c5caf3",
+      "version": "0.1.0.r6.79d26fe461e0-1",
+      "toolkit": "c2bbd4e4a7da8d2155a5079f91cf69039bb40852",
       "source_checks": {
         "source": "79d26fe461e04946f0091c1b463a7cfc5187d708",
         "result": "not-run",
@@ -197,7 +197,7 @@
       },
       "license_profile": "GPL-3.0-only",
       "native": {
-        "cargo_lock_sha256": "ccf9700c5f78f05a93ab7b071c30b8573c93f4b3ff4616bdcca5b1f224f9e710",
+        "cargo_lock_sha256": "22cb4727f341c53e026d44fdc8667348efbebf540bc04c9b92f230349d2a4f83",
         "notices": {
           "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
           "lawn-toolkit/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
@@ -216,22 +216,22 @@
       "integrated": true
     },
     "lawn-shell": {
-      "source": "fb149676bb457022be22c264ae7896fb757c0662",
-      "version": "0.1.0.r5.fb149676bb45-1",
-      "toolkit": "cad38aeec634536be42c576cf2e0b0dbc9c5caf3",
+      "source": "f374f4606f71a4c6d23b25f9050f441cec5ecec1",
+      "version": "0.1.0.r6.f374f4606f71-1",
+      "toolkit": "c2bbd4e4a7da8d2155a5079f91cf69039bb40852",
       "source_checks": {
-        "source": "fb149676bb457022be22c264ae7896fb757c0662",
+        "source": "f374f4606f71a4c6d23b25f9050f441cec5ecec1",
         "result": "not-run",
         "policy": "build-only"
       },
       "license_profile": "GPL-3.0-only",
       "native": {
-        "cargo_lock_sha256": "bc3f336ce1802b2bbb4d3b4324fb779e7cbfde1e5ae6db84f76fd5aa933939dc",
+        "cargo_lock_sha256": "a1918b71f060345826c34df8f458229e0ceed8abf4938d19b00e5da050e90374",
         "notices": {
-          "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
-          "SOURCE-NOTICES.md": "a751cde91990b1f4007eb0f4eb80592571ba3fd439cb71efcd012deadb29c117",
           "LICENSES/Medusa-MIT.txt": "ce60dfb19ff459b1ba074271397d9e33afd909414af613c755b54aec69d58ba2",
+          "SOURCE-NOTICES.md": "a751cde91990b1f4007eb0f4eb80592571ba3fd439cb71efcd012deadb29c117",
           "LICENSES/Cutefish-BSD-3-Clause.txt": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
+          "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
           "lawn-toolkit/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
           "gpui-fast/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
           "gpui-fast-linux/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
@@ -241,10 +241,29 @@
         },
         "features": "native-frame-presentation,native-output-inventory,native-locale",
         "overlay_files": {
+          "patches/gpui-fast-0.1.24-accepted-readers.patch": "ae4335c6b5f2efec04426a005e65b12ee975e3a71af946c9b841ffc53b41931f",
+          "patches/gpui-fast-0.1.24-dock-task-metadata.patch": "b4a1e78b3cb8afe27641d2b36f26dc25aec5375b59bcd139136df8ef6c73c55f",
+          "patches/gpui-fast-0.1.24-geometry-observer.patch": "08cc42e05eb3c54ac99ae1080bc0251ba62c41b40859711a434d56dcb4a91b47",
+          "patches/gpui-fast-0.1.24-inherited-startup.patch": "9a6f0da71010e7c57de7762a7116876addd32392c8b4b2cbc4b97e8bd3d79c7d",
+          "patches/gpui-fast-0.1.24-panel-metadata.patch": "3f1742fad27cd33197d98d90a23ed8c6d4fb5e79d29353174991e1432cd2bafd",
+          "patches/gpui-fast-0.1.24-passive-role.patch": "8f568ff57f520beca4518c4633fd1cb6ae77744ce9b0aaa475abce18b1d8abf8",
           "patches/gpui-fast-0.1.24-presentation.patch": "a3071aa14d80e1671504102498129a8b1195a98cc45d26c72556bcca35814208",
+          "patches/gpui-fast-0.1.24-route-observation.patch": "b844f7b5130f84909e299ce76ecb2ede7459ea2400a26873e636e493c059dbfd",
+          "patches/gpui-fast-0.1.24-scoped-frame.patch": "95e342e6a752c20fedc3b1f708e51e1497a6f9d4dbadc3c4e0370133de42be24",
+          "patches/gpui-fast-0.1.24-shell-host-observation.patch": "fb586ffa9cc255d7e1ed4fd8e3ee468cf00bcf6f607a17bd769d70f16d491f42",
+          "patches/gpui-fast-linux-0.1.24-accepted-readers.patch": "473beae9776cddf5de4ba821ceb4ac9c7c7d784ce8b395270cdd4602f77c12f1",
+          "patches/gpui-fast-linux-0.1.24-dock-task-metadata.patch": "2542a055e2c37eca72f81b6af3043737a37ce9bc1aae5d3fcf4b7776354103a6",
+          "patches/gpui-fast-linux-0.1.24-geometry-observer.patch": "103ca3af591eb9d8bac83fd0a828d8561b8e867eda61cb7e713b0a0d8bb6781d",
+          "patches/gpui-fast-linux-0.1.24-inherited-startup.patch": "c8b1915a1afcb5c90803f0f060f2b868e6495dec75026f734f6ce3cee8de8491",
+          "patches/gpui-fast-linux-0.1.24-panel-metadata.patch": "66f2d270a94c7ddd21cf978459dccc27ee07c579798ce6a6490187cb407832b5",
+          "patches/gpui-fast-linux-0.1.24-passive-role.patch": "d70f55a57429b7bca04b7dae1d775f6654bfa73ba6830f52a4c46d915202a044",
           "patches/gpui-fast-linux-0.1.24-presentation.patch": "fc6339d273d987c3ff5bef286d0ba460b72cd4160bcfd561207c9e88e79dcb73",
+          "patches/gpui-fast-linux-0.1.24-route-observation.patch": "dca3b10dcc6a24c41c2a19a71e7408b99d5ce41cb2847a7df0b6f4935cf8f00d",
+          "patches/gpui-fast-linux-0.1.24-scoped-frame.patch": "79be3400916b6a475d35e67d00b1c9709e21000c4be2327d70a417c08d4279e5",
+          "patches/gpui-fast-linux-0.1.24-shell-host-observation.patch": "56a50c230eeef0834e6e015557926f2fffe8adc3e547c6f8f18facb1cf0be7ff",
+          "patches/gpui-fast-linux-0.1.24-window-init.patch": "b6091dc0995c9c2ac6897439fb10f4c28262a378edea386302e652f0e19dd127",
           "patches/gpui-fast-wgpu-0.1.24-presentation.patch": "811cb1d58255229e3c518ea770448df9f868c0432f5331ee189dbaeae375a4b9",
-          "scripts/prepare-gpui-presentation.py": "e1aad89c3467b40902d44703332b46626d316d6e3474d74f313231822bc04649"
+          "scripts/prepare-gpui-presentation.py": "3ad01a60f955272398e4c273de3e780e08ea9101c34c7dd63ded1747b7d3f4d7"
         }
       },
       "lock_origin": "generated",
