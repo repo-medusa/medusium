@@ -115,15 +115,43 @@ class ReleaseTests(unittest.TestCase):
              'GITHUB_REF':'refs/heads/main','GITHUB_EVENT_NAME':'workflow_dispatch',
              'GITHUB_RUN_ID':'1','GITHUB_RUN_ATTEMPT':'1',
              'GITHUB_WORKFLOW_REF':release.WORKFLOW_REF,'GITHUB_WORKFLOW_SHA':sha}
-        with patch.dict(os.environ,env,clear=True),patch.object(release.subprocess,'check_output',return_value=sha+'\n'):
-            identity=release.identity()
-            self.assertEqual(identity['workflow_ref'],release.WORKFLOW_REF)
-            self.assertEqual(identity['workflow_sha'],identity['build_head'])
-        for key,bad in (('GITHUB_WORKFLOW_REF','repo-medusa/medusium/.github/workflows/build-packages.yml@refs/heads/main'),
-                        ('GITHUB_WORKFLOW_REF',release.WORKFLOW_REF.replace('/main','/develop')),
-                        ('GITHUB_WORKFLOW_SHA','b'*40),('GITHUB_WORKFLOW_SHA','')):
-            with patch.dict(os.environ,{**env,key:bad},clear=True):
-                with self.assertRaisesRegex(RuntimeError,'explicit official candidate workflow'):
+        inputs={'release_mode':release.RELEASE_MODE,'confirm':release.TAG,'build_runner':release.BUILD_RUNNER}
+        with tempfile.TemporaryDirectory() as tmp:
+            event=Path(tmp)/'event.json'
+            event.write_text(json.dumps({'inputs':inputs}))
+            env['GITHUB_EVENT_PATH']=str(event)
+            with patch.dict(os.environ,env,clear=True),patch.object(release.subprocess,'check_output',return_value=sha+'\n'):
+                identity=release.identity()
+                self.assertEqual(identity['workflow_ref'],release.WORKFLOW_REF)
+                self.assertEqual(identity['workflow_sha'],identity['build_head'])
+                self.assertEqual(identity['release_mode'],release.RELEASE_MODE)
+                self.assertEqual(identity['confirmation'],release.TAG)
+                self.assertEqual(identity['build_runner'],release.BUILD_RUNNER)
+            for key,bad in (('GITHUB_WORKFLOW_REF','repo-medusa/medusium/.github/workflows/publish-unified-candidate.yml@refs/heads/main'),
+                            ('GITHUB_WORKFLOW_REF',release.WORKFLOW_REF.replace('/main','/develop')),
+                            ('GITHUB_WORKFLOW_SHA','b'*40),('GITHUB_WORKFLOW_SHA','')):
+                with patch.dict(os.environ,{**env,key:bad},clear=True):
+                    with self.assertRaisesRegex(RuntimeError,'explicit official candidate workflow'):
+                        release.identity()
+
+    def test_shared_workflow_requires_actual_candidate_mode_and_confirmation(self):
+        sha='a'*40
+        env={'GITHUB_SHA':sha,'GITHUB_REPOSITORY':release.REPO,
+             'GITHUB_REF':'refs/heads/main','GITHUB_EVENT_NAME':'workflow_dispatch',
+             'GITHUB_RUN_ID':'1','GITHUB_RUN_ATTEMPT':'1',
+             'GITHUB_WORKFLOW_REF':release.WORKFLOW_REF,'GITHUB_WORKFLOW_SHA':sha}
+        inputs={'release_mode':release.RELEASE_MODE,'confirm':release.TAG,'build_runner':release.BUILD_RUNNER}
+        with tempfile.TemporaryDirectory() as tmp:
+            event=Path(tmp)/'event.json';env['GITHUB_EVENT_PATH']=str(event)
+            for bad in ({**inputs,'release_mode':'ordinary'},{**inputs,'confirm':''},
+                        {**inputs,'confirm':'wrong-tag'},{**inputs,'build_runner':'avrea'},
+                        {'confirm':release.TAG,'build_runner':'github'}):
+                event.write_text(json.dumps({'inputs':bad}))
+                with patch.dict(os.environ,env,clear=True):
+                    with self.assertRaisesRegex(RuntimeError,'explicitly confirmed candidate dispatch'):
+                        release.identity()
+            with patch.dict(os.environ,{**env,'GITHUB_EVENT_PATH':''},clear=True):
+                with self.assertRaisesRegex(RuntimeError,'Missing candidate dispatch'):
                     release.identity()
 
     def test_artifact_file_set_has_no_mixing_or_log_as_release_asset(self):
@@ -168,14 +196,23 @@ class ReleaseTests(unittest.TestCase):
             action.assert_not_called()
 
     def test_explicit_workflow_no_automatic_candidate_event_or_pages_permission(self):
-        data=(release.ROOT/'.github/workflows/publish-unified-candidate.yml').read_text()
-        self.assertIn('workflow_dispatch:',data)
-        self.assertNotRegex(data,r'(?m)^  (push|schedule):')
-        self.assertNotIn('pages: write',data)
-        self.assertEqual(data.count('secrets.MEDUSA_SIGNING_KEY'),1)
-        self.assertEqual(data.count('contents: write'),1)
-        self.assertIn('bash ci/sign-batch.sh unified-candidate',data)
-        self.assertIn(release.TAG,data)
+        workflow=release.ROOT/'.github/workflows/build-packages.yml'
+        self.assertFalse((workflow.parent/'publish-unified-candidate.yml').exists())
+        data=workflow.read_text()
+        ordinary,candidate=data.split('  # Explicit candidate:',1)
+        self.assertIn('workflow_dispatch:',ordinary)
+        self.assertIn('push:',ordinary)
+        self.assertIn('schedule:',ordinary)
+        self.assertIn('default: ordinary',ordinary)
+        self.assertEqual(ordinary.count("github.event_name != 'workflow_dispatch' || inputs.release_mode == 'ordinary'"),2)
+        self.assertEqual(candidate.count("github.event_name == 'workflow_dispatch' && inputs.release_mode == 'unified-candidate'"),3)
+        self.assertIn('needs: candidate_build',candidate)
+        self.assertIn('needs: candidate_sign',candidate)
+        self.assertNotIn('pages: write',candidate)
+        self.assertEqual(candidate.count('secrets.MEDUSA_SIGNING_KEY'),1)
+        self.assertEqual(candidate.count('contents: write'),1)
+        self.assertIn('bash ci/sign-batch.sh unified-candidate',candidate)
+        self.assertIn(release.TAG,ordinary)
 
     def test_recipe_runtime_dep_not_installed_during_build(self):
         text=(release.SOURCE_DIR/'PKGBUILD').read_text()

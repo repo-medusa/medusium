@@ -23,7 +23,9 @@ INCOMING=Path('candidate-incoming')
 OUT=Path('candidate-release')
 DB='medusium-unified-candidate'
 REPO='repo-medusa/medusium'
-WORKFLOW_REF=REPO+'/.github/workflows/publish-unified-candidate.yml@refs/heads/main'
+WORKFLOW_REF=REPO+'/.github/workflows/build-packages.yml@refs/heads/main'
+RELEASE_MODE='unified-candidate'
+BUILD_RUNNER='github'
 PROOF='lawn-provenance.json'
 PLAN=json.loads(PLAN_PATH.read_text())
 c.validate(PLAN)
@@ -56,9 +58,19 @@ def identity():
               and re.fullmatch(r'[1-9][0-9]*',run_id)
               and re.fullmatch(r'[1-9][0-9]*',attempt),
               'Not the explicit official candidate workflow')
+    # The ordinary and candidate branches now share one workflow. Bind the
+    # actual Actions workflow_dispatch payload, never a shell-provided mode.
+    event_path=os.environ.get('GITHUB_EVENT_PATH')
+    p.require(event_path and Path(event_path).is_file(),'Missing candidate dispatch payload')
+    event=json.loads(Path(event_path).read_text())
+    inputs=event.get('inputs') if isinstance(event,dict) else None
+    p.require(isinstance(inputs,dict) and inputs.get('release_mode')==RELEASE_MODE
+              and inputs.get('confirm')==TAG and inputs.get('build_runner')==BUILD_RUNNER,
+              'Not the explicitly confirmed candidate dispatch (GitHub runner required)')
     p.require(subprocess.check_output(['git','-C',str(ROOT),'rev-parse','HEAD'],text=True).strip()==sha,
               'Wrong exact candidate workflow checkout')
     return {'build_head':sha,'workflow_ref':WORKFLOW_REF,'workflow_sha':sha,
+            'release_mode':RELEASE_MODE,'confirmation':TAG,'build_runner':BUILD_RUNNER,
             'run_id':run_id,'run_attempt':attempt}
 
 
@@ -219,7 +231,8 @@ def verify_signed(directory,who):
         db=db_entries(directory/(DB+'.db'),False)
         files=db_entries(directory/(DB+'.files'),True)
         record=json.loads((directory/PROOF).read_text())['build']
-        p.require(set(record)=={'build_head','workflow_ref','workflow_sha','run_id','run_attempt','candidate_plan_sha256','sha256','release_elf_sha256'}
+        p.require(set(record)=={'build_head','workflow_ref','workflow_sha','release_mode','confirmation','build_runner',
+                               'run_id','run_attempt','candidate_plan_sha256','sha256','release_elf_sha256'}
                   and all(record.get(k)==v for k,v in who.items())
                   and record.get('candidate_plan_sha256')==p.sha(PLAN_PATH)
                   and set(record.get('sha256',{}))==set(FILES)|{LOG,ELF}
