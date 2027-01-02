@@ -400,14 +400,70 @@ SHELL_WIRE = frozenset({
         'lawn-shell-role-v1.xml','lawn-status-host-v1.xml','lawn-toplevel-task-v1.xml'))})
 
 
+# The reviewed 25-input profile modifies exactly these three existing XML
+# files. Bind the result to the independently applied exact source hashes.
+PANEL_V2_WIRE_PATCH = 'patches/gpui-fast-linux-0.1.24-panel-optional-readers.patch'
+PANEL_V2_WIRE_DIGESTS = {
+    'src/fast/lawn_shell_host/cutefish-global-menu-v1.xml': 'c206434d9f46177e4d12f97350e92ff9743e1ca66c4e5d5f55211f43ff8ee625',
+    'src/fast/lawn_shell_host/cutefish-panel-appearance-v1.xml': 'ca769f5d77f8aa690beb55ce24c4316ef482957f2be2bc6bf7446c2cfa7b834e',
+    'src/fast/lawn_shell_host/lawn-shell-role-v1.xml': 'd0f20c77d08046e144d43f1d76c3dc017f6036c3144314a8b4c28dc1331e5578',
+}
+
+
+def replay_panel_v2_wire(xml, patch):
+    # No general patch execution, offsets or fuzzy matching. Called only for
+    # the already hash-verified Linux delta of the exact reviewed profile.
+    lines=patch.splitlines(keepends=True)
+    starts=[i for i,line in enumerate(lines[:-1])
+            if line.startswith(b'--- ') and lines[i+1].startswith(b'+++ ')]
+    seen=set()
+    for start,end in zip(starts,starts[1:]+[len(lines)]):
+        previous,current=lines[start:start+2]
+        if not (previous.rstrip().endswith(b'.xml') or current.rstrip().endswith(b'.xml')):
+            continue
+        require(previous.startswith(b'--- a/') and current.startswith(b'+++ b/')
+                and previous[6:]==current[6:], 'Unexpected Panel v2 XML path')
+        name=current[6:].rstrip(b'\n').decode('ascii')
+        require(name in PANEL_V2_WIRE_DIGESTS and name in xml and name not in seen,
+                'Unexpected Panel v2 wire contract')
+        original=xml[name].splitlines(keepends=True)
+        result=[]; at=0; i=start+2
+        require(i<end,'Missing Panel v2 XML hunk')
+        while i<end:
+            header=re.fullmatch(rb'@@ -([1-9][0-9]*),([1-9][0-9]*) \+([1-9][0-9]*),([1-9][0-9]*) @@\n',lines[i])
+            require(header is not None,'Invalid Panel v2 XML hunk')
+            old_start,old_count,new_start,new_count=map(int,header.groups())
+            offset=old_start-1
+            require(at<=offset<=len(original),'Invalid Panel v2 XML offset')
+            result.extend(original[at:offset]);at=offset
+            require(len(result)==new_start-1,'Invalid Panel v2 XML output offset')
+            consumed=emitted=0;i+=1
+            while consumed<old_count or emitted<new_count:
+                require(i<end and lines[i][:1] in (b' ',b'-',b'+'), 'Incomplete Panel v2 XML hunk')
+                line=lines[i];i+=1
+                if line[:1] in (b' ',b'-'):
+                    require(at<len(original) and original[at]==line[1:], 'Different Panel v2 XML context')
+                    at+=1;consumed+=1
+                if line[:1] in (b' ',b'+'):
+                    result.append(line[1:]);emitted+=1
+                require(consumed<=old_count and emitted<=new_count,'Invalid Panel v2 XML hunk length')
+        result.extend(original[at:]);data=b''.join(result)
+        require(digest(data)==PANEL_V2_WIRE_DIGESTS[name],'Different reviewed Panel v2 XML result')
+        xml[name]=data;seen.add(name)
+    require(seen==set(PANEL_V2_WIRE_DIGESTS),'Incomplete Panel v2 wire contract')
+
+
 def shell_wire_xml(shell,read=source_file):
     optional_apps.validate('lawn-shell',shell)
     # Only exact existing reviewed overlay inputs; no general protocol waiver.
     expected=shell['native']['overlay_files']
-    xml={}
+    xml={};panel_v2=None
     for path,sha in expected.items():
         data=read(TOOLKIT_REPO,shell['toolkit'],path)
         require(digest(data)==sha,'Different exact Shell overlay input')
+        if shell['toolkit']==optional_apps.PANEL_V2_TOOLKIT and path==PANEL_V2_WIRE_PATCH:
+            panel_v2=data
+            continue
         if not path.endswith('.patch'):continue
         lines=data.splitlines(keepends=True)
         for i,line in enumerate(lines):
@@ -423,6 +479,9 @@ def shell_wire_xml(shell,read=source_file):
             require(len(contents)==count and all(x.startswith(b'+') for x in contents),'Incomplete Shell wire source')
             xml[name]=b''.join(x[1:] for x in contents)
     require(set(xml)==SHELL_WIRE,'Incomplete Shell wire contract')
+    if shell['toolkit']==optional_apps.PANEL_V2_TOOLKIT:
+        require(panel_v2 is not None,'Missing reviewed Panel v2 wire patch')
+        replay_panel_v2_wire(xml,panel_v2)
     return xml
 
 

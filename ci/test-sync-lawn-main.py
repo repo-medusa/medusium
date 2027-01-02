@@ -150,6 +150,29 @@ class TestSync(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     s.shell_wire_xml(shell(data),lambda *_:data)
 
+    def test_panel_v2_wire_replay_requires_exact_context_and_result(self):
+        # Pure artificial fixture, not an additionally qualified source.
+        names=sorted(s.PANEL_V2_WIRE_DIGESTS)
+        def section(name):
+            return (b'--- a/'+name.encode()+b'\n+++ b/'+name.encode()+
+                    b'\n@@ -1,2 +1,3 @@\n A\n-B\n+C\n+D\n')
+        good=b''.join(section(name) for name in names)
+        base={name:b'A\nB\nend\n' for name in names}
+        expected={name:s.digest(b'A\nC\nD\nend\n') for name in names}
+        with patch.object(s,'PANEL_V2_WIRE_DIGESTS',expected):
+            result=base.copy();s.replay_panel_v2_wire(result,good)
+            self.assertEqual(result,{name:b'A\nC\nD\nend\n' for name in names})
+            for bad in (good.replace(b'-B\n',b'-X\n',1),
+                        good.replace(b'+1,3',b'+2,3',1),
+                        good.replace(b'-1,2',b'-2,2',1),
+                        good.replace(b'+1,3',b'+1,4',1),
+                        good.replace(b'+D\n',b'+E\n',1),
+                        good.removesuffix(section(names[-1])),
+                        good+section(names[0]),
+                        good+section('unexpected.xml')):
+                with self.subTest(bad=bad),self.assertRaises(RuntimeError):
+                    s.replay_panel_v2_wire(base.copy(),bad)
+
     def test_settings_preferences_exact_read_only_framework_lock(self):
         repo='os-medusa/lawn-framework';url='https://github.com/'+repo
         dep={'git':url,'branch':'main','default-features':False}
