@@ -427,7 +427,7 @@ def optional_app_metadata(name, old, source, proof, read=source_file):
     notices['gpui-base/LICENSE-APACHE']=optional_apps.BASE_LICENSE_SHA
     native={'cargo_lock_sha256':digest(data),'notices':notices,'features':optional_apps.FEATURES[name]}
     if name=='lawn-shell':
-        native['overlay_files']={path:digest(read(TOOLKIT_REPO,toolkit,path)) for path in sorted(optional_apps.OVERLAY_FILES)}
+        native['overlay_files']={path:digest(read(TOOLKIT_REPO,toolkit,path)) for path in sorted(optional_apps.overlay_paths(toolkit))}
     else:
         native['po_sha256']=digest(own('po/ru.po'))
     version=next_version(old['version'],source) if old else '0.1.0.r1.'+source[:12]+'-1'

@@ -5,6 +5,7 @@ from unittest.mock import patch
 import importlib
 import lawn_optional_app as app
 import promote as p
+from resolved_lock import write_generated_lock
 
 batch=importlib.import_module('batch-release')
 SOURCE='a'*40
@@ -111,6 +112,90 @@ class AppTests(unittest.TestCase):
         old=before.replace(b'name = "wayland-scanner"\nversion = "0.31.11"\nsource = "'+app.REGISTRY.encode(),b'name = "wayland-scanner"\nversion = "0.31.11"\nsource = "registry+https://other.example')
         new=after.replace(b'name = "wayland-scanner"\nversion = "0.31.11"\nsource = "'+app.REGISTRY.encode(),b'name = "wayland-scanner"\nversion = "0.31.11"\nsource = "registry+https://other.example')
         with self.assertRaises(RuntimeError): app.check_overlay_lock(old,new,k,files)
+
+    def test_host_overlay_requires_all_nine_exact_inputs(self):
+        files = app.HOST_OVERLAY_FILES
+        self.assertEqual(len(files), 9)
+        self.assertEqual(app.overlay_paths(app.SCANNER_TOOLKIT), app.OVERLAY_FILES)
+        for path in files:
+            with self.subTest(path=path):
+                for wrong in ({k:v for k,v in files.items() if k != path}, {**files, path:'f'*64}):
+                    with self.assertRaises(RuntimeError): app.check_overlay_files(app.HOST_TOOLKIT, wrong)
+        with self.assertRaises(RuntimeError):
+            app.check_overlay_files(app.HOST_TOOLKIT, {**files, 'patches/unused.patch':'a'*64})
+        for rev in (app.SCANNER_TOOLKIT, TOOLKIT):
+            with self.assertRaises(RuntimeError): app.check_overlay_files(rev, files)
+        with self.assertRaises(RuntimeError):
+            app.check_overlay_files(app.HOST_TOOLKIT, app.SCANNER_OVERLAY_FILES)
+
+    def test_host_overlay_exact_registry_nodes_and_edges(self):
+        k = app.HOST_TOOLKIT
+        nodes = (f'[[package]]\nname="bitflags"\nversion="1.3.2"\n'
+                 f'[[package]]\nname="bitflags"\nversion="{app.BITFLAGS_VERSION}"\n'
+                 f'source="{app.REGISTRY}"\nchecksum="{app.BITFLAGS_SHA}"\n').encode()
+        before = lock(toolkit=k, scanner=True) + nodes
+        dep = f'"bitflags {app.BITFLAGS_VERSION}", '.encode()
+        after = lock(True, toolkit=k, scanner=True, edge=True).replace(
+            b'["wayland-client"', b'[' + dep + b'"wayland-client"') + nodes
+
+        def check(a,b):
+            app.check_overlay_lock(a,b,k,app.HOST_OVERLAY_FILES)
+        check(before, after)
+        for bad in (after.replace(dep, b''), after.replace(dep,b'"bitflags", '),
+                    after.replace(dep,b'"bitflags 1.3.2", '), after.replace(dep,dep+dep),
+                    after.replace(dep,dep+b'"unexpected", '), after.replace(b', "wayland-scanner"',b''),
+                    after.replace(b'["bitflags',b'["other", "bitflags')):
+            with self.subTest(bad=bad), self.assertRaises(RuntimeError): check(before,bad)
+        for suffix in (nodes.replace(app.BITFLAGS_SHA.encode(),b'a'*64),
+                       nodes.replace(app.REGISTRY.encode(),b'other-registry'),
+                       nodes.replace(app.BITFLAGS_VERSION.encode(),b'2.99.0'),
+                       nodes+b'[[package]]\nname="bitflags"\nversion="2.11.1"\n', b''):
+            with self.subTest(suffix=suffix), self.assertRaises(RuntimeError):
+                check(before.removesuffix(nodes)+suffix,after.removesuffix(nodes)+suffix)
+        for rev,files in ((app.SCANNER_TOOLKIT,app.SCANNER_OVERLAY_FILES),(TOOLKIT,None)):
+            with self.assertRaises(RuntimeError):
+                app.check_overlay_lock(before.replace(k.encode(),rev.encode()),
+                                       after.replace(k.encode(),rev.encode()),rev,files)
+
+    def test_lockless_shell_planner_uses_resolver_bytes_and_versioned_files(self):
+        name = 'lawn-shell'
+        sync = batch.sync
+        toolkit = app.HOST_TOOLKIT
+        canonical = lock(toolkit=toolkit, scanner=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            receipt = write_generated_lock(root, name, SOURCE, canonical, toolkit=toolkit)
+            snapshot = {name: {**receipt, 'state':'generated'}}
+            # Synthetic source blobs stand in for exact Git objects only here.
+            # A request to upstream for the missing Cargo.lock is a test failure.
+            files = {p:p.encode() for p in app.overlay_paths(toolkit)}
+            hashes = {p:app.digest(data) for p,data in files.items()}
+            requested = []
+            def read(repo,sha,path):
+                self.assertNotEqual(path, 'Cargo.lock')
+                if repo == sync.TOOLKIT_REPO:
+                    self.assertEqual(sha,toolkit)
+                    if path != 'LICENSE':
+                        requested.append(path)
+                        return files[path]
+                else:
+                    self.assertEqual((repo,sha),(sync.source_repo(name),SOURCE))
+                    if path == 'Cargo.toml':
+                        return (b'[package]\nname="lawn-shell"\nlicense="GPL-3.0-only"\n'
+                                b'[dependencies.lawn-toolkit]\ngit="https://github.com/os-medusa/lawn-toolkit.git"\nbranch="main"\n')
+                return path.encode()
+            with patch.object(sync,'source_has_lock',return_value=False), patch.object(sync,'source_file',side_effect=read), \
+                    patch.object(sync,'main_sha',return_value=toolkit), patch.dict(app.QUALIFIED_OVERLAYS,{toolkit:hashes}):
+                meta = batch.selected_source_metadata(name,None,SOURCE,snapshot,root)
+                self.assertEqual(meta['lock_origin'],'generated')
+                self.assertEqual(meta['native']['cargo_lock_sha256'],app.digest(canonical))
+                self.assertEqual(meta['native']['overlay_files'],hashes)
+                self.assertCountEqual(requested,files)
+                for val in (None, {name:{**snapshot[name], 'source':TOOLKIT}},
+                            {name:{**snapshot[name], 'toolkit':TOOLKIT}},
+                            {name:{**snapshot[name], 'cargo_lock_sha256':'f'*64}}):
+                    with self.assertRaises(RuntimeError):
+                        batch.selected_source_metadata(name,None,SOURCE,val,root)
 
     def test_new_apps_not_automatic_desktop_dependencies(self):
         self.assertTrue(set(app.NAMES)<=set(batch.NAMES))

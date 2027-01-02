@@ -23,7 +23,7 @@ OVERLAY = {
 }
 OVERLAY_FILES = frozenset({'scripts/prepare-gpui-presentation.py'} |
                           {f'patches/{c}-{GPUI_VERSION}-presentation.patch' for c in OVERLAY})
-# Exact reviewed display-instance overlay; the only permitted graph delta
+# Exact reviewed display-instance overlay; its only permitted graph delta
 # is gpui-fast-linux -> the existing wayland-scanner registry package.
 # Toolkit 7fa3b009 tree 3ff9fe36; Shell c2788d6 reproducibility recipe.
 SCANNER_TOOLKIT = '7fa3b009833f8ea2993e060731d11748d31824b2'
@@ -33,6 +33,21 @@ SCANNER_OVERLAY_FILES = {
     'patches/gpui-fast-linux-0.1.24-presentation.patch': 'fc6339d273d987c3ff5bef286d0ba460b72cd4160bcfd561207c9e88e79dcb73',
     'patches/gpui-fast-wgpu-0.1.24-presentation.patch': '811cb1d58255229e3c518ea770448df9f868c0432f5331ee189dbaeae375a4b9',
 }
+# The scoped-host helper reads eight patches, not every patch in the
+# Toolkit repository. Only this revision adds the versioned bitflags edge.
+HOST_TOOLKIT = 'd4845fc6291b75ec559b09af65b584985f755397'
+HOST_OVERLAY_FILES = {
+    **SCANNER_OVERLAY_FILES,
+    'scripts/prepare-gpui-presentation.py': '874d99289737144e410d20d5f7c07bab6a08c77f07fec6b182cf3cc228606dab',
+    'patches/gpui-fast-0.1.24-route-observation.patch': 'b844f7b5130f84909e299ce76ecb2ede7459ea2400a26873e636e493c059dbfd',
+    'patches/gpui-fast-linux-0.1.24-route-observation.patch': 'dca3b10dcc6a24c41c2a19a71e7408b99d5ce41cb2847a7df0b6f4935cf8f00d',
+    'patches/gpui-fast-linux-0.1.24-window-init.patch': 'b6091dc0995c9c2ac6897439fb10f4c28262a378edea386302e652f0e19dd127',
+    'patches/gpui-fast-0.1.24-shell-host-observation.patch': 'fb586ffa9cc255d7e1ed4fd8e3ee468cf00bcf6f607a17bd769d70f16d491f42',
+    'patches/gpui-fast-linux-0.1.24-shell-host-observation.patch': '56a50c230eeef0834e6e015557926f2fffe8adc3e547c6f8f18facb1cf0be7ff',
+}
+QUALIFIED_OVERLAYS = {SCANNER_TOOLKIT: SCANNER_OVERLAY_FILES, HOST_TOOLKIT: HOST_OVERLAY_FILES}
+BITFLAGS_VERSION = '2.13.4'
+BITFLAGS_SHA = 'c2d47281998f4d2ec3a63acf067df95af90e24463102b0e318f2bc3a979722cf'
 SCANNER_VERSION = '0.31.11'
 SCANNER_SHA = '338e30461b3a2b67d70eb30a6d89f8e0c93a833e07d2ae89085cd070c4a00ac0'
 REGISTRY = 'registry+https://github.com/rust-lang/crates.io-index'
@@ -71,6 +86,18 @@ def check_canonical_lock(data, toolkit):
     return rows
 
 
+def overlay_paths(toolkit):
+    return frozenset(QUALIFIED_OVERLAYS.get(toolkit, OVERLAY_FILES))
+
+
+def check_overlay_files(toolkit, files):
+    require(isinstance(files, dict) and set(files) == overlay_paths(toolkit)
+            and all(isinstance(v, str) and HEX.fullmatch(v) for v in files.values()),
+            'Incomplete overlay source receipt')
+    if toolkit in QUALIFIED_OVERLAYS:
+        require(files == QUALIFIED_OVERLAYS[toolkit], 'Wrong qualified overlay source receipt')
+
+
 def check_overlay_lock(canonical, overlay, toolkit, overlay_files=None):
     old_rows=check_canonical_lock(canonical,toolkit)
     new_rows=lock_rows(overlay)
@@ -82,21 +109,32 @@ def check_overlay_lock(canonical, overlay, toolkit, overlay_files=None):
     require(before.keys()==after.keys(), 'Native overlay changed package/version graph')
     changed={k for k in before if before[k]!=after[k]}
     require(changed=={(n,GPUI_VERSION) for n in OVERLAY}, 'Unexpected native overlay lock changes')
-    scanner_overlay = toolkit == SCANNER_TOOLKIT
+    scanner_overlay = toolkit in (SCANNER_TOOLKIT, HOST_TOOLKIT)
+    if scanner_overlay or overlay_files is not None:
+        check_overlay_files(toolkit, overlay_files)
+    edges = ['wayland-scanner'] if scanner_overlay else []
     if scanner_overlay:
-        require(overlay_files == SCANNER_OVERLAY_FILES, 'Wrong qualified scanner overlay source receipt')
         scanner = [row for row in old_rows if row['name']=='wayland-scanner']
         require(len(scanner)==1 and scanner[0]['version']==SCANNER_VERSION
                 and scanner[0].get('source')==REGISTRY and scanner[0].get('checksum')==SCANNER_SHA,
                 'Wrong existing Wayland scanner registry identity')
+    if toolkit == HOST_TOOLKIT:
+        # Cargo also resolves bitflags 1.x; the Wayland bindings need only
+        # the existing 2.x registry node, not an unversioned name match.
+        matches = [r for r in old_rows if r['name'] == 'bitflags' and r['version'].startswith('2.')]
+        require(len(matches) == 1 and matches[0]['version'] == BITFLAGS_VERSION
+                and matches[0].get('source') == REGISTRY and matches[0].get('checksum') == BITFLAGS_SHA,
+                'Wrong existing bitflags 2 registry identity')
+        edges.append('bitflags ' + BITFLAGS_VERSION)
     for key in changed:
         expected = {k:v for k,v in before[key].items() if k not in ('source','checksum')}
         if scanner_overlay and key == ('gpui-fast-linux', GPUI_VERSION):
             deps=expected.get('dependencies')
             require(isinstance(deps,list) and all(isinstance(d,str) and d.split() for d in deps)
-                    and len(deps)==len(set(deps)) and all(d.split()[0]!='wayland-scanner' for d in deps),
-                    'Canonical GPUI Linux lock must not already contain scanner edge')
-            expected['dependencies'] = sorted([*deps,'wayland-scanner'])
+                    and len(deps)==len(set(deps))
+                    and not {e.split()[0] for e in edges}.intersection(d.split()[0] for d in deps),
+                    'Canonical GPUI Linux lock already contains an overlay edge')
+            expected['dependencies'] = sorted([*deps, *edges])
         require(after[key]==expected, 'Unexpected GPUI package dependency change')
 
 
@@ -130,9 +168,7 @@ def validate(name, meta):
         require(native['notices'][f'{c}/LICENSE']==GPUI_LICENSE_SHA, 'Wrong GPUI notice')
     require(native['notices']['gpui-base/LICENSE-APACHE']==BASE_LICENSE_SHA,'Wrong GPUI Base notice')
     if name=='lawn-shell':
-        require(set(native['overlay_files'])==OVERLAY_FILES and all(HEX.fullmatch(v) for v in native['overlay_files'].values()), 'Incomplete overlay source receipt')
-        if meta['toolkit']==SCANNER_TOOLKIT:
-            require(native['overlay_files']==SCANNER_OVERLAY_FILES, 'Wrong qualified scanner overlay source receipt')
+        check_overlay_files(meta['toolkit'], native['overlay_files'])
     else:
         require(HEX.fullmatch(native['po_sha256']),'Wrong Auth translation receipt')
     return native
