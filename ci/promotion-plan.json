@@ -9,18 +9,14 @@
     "signature_sha256": "5d17d1f8993ab1637400d7fc7aa0044b7d0fa6dbe0bc0347854875a74f534586"
   },
   "bundle_suite": {
-    "source": "78d4c60a3f52f30a595c64f1411f3bd4e3a1d7f9",
-    "source_tree": "c71892255caa08b1efdaaa57dce03cf3a48c5c37",
-    "upstream_version": "0.4.1",
-    "rust": "1.100.1",
-    "cargo_lock_sha256": "e07d48fc77c0b5c67f86d774fbafef4362c76da087f4445ef5fafaeece4101c5",
+    "cargo_lock_sha256": "a90b077958cf300f38bce38d894a0c43ed52e429d2f0851e7f9bb62e79e84ab0",
     "fixed_files": {
-      "usr/share/dbus-1/services/io.github.fakelog.Bundle.Portal.service": "a8b7de3fc4f629c2b5b1380cf8e54374140a8a31418e8554b32c94a75ee4c73c",
-      "usr/share/applications/io.github.fakelog.Bundle.Portal.desktop": "782a1168bfab7e04ed9ed984ae647dc8bab3721beaeae17b970a37351d1a3c27",
-      "usr/share/applications/io.github.fakelog.Bundle.Notifications.desktop": "f8d7f1b144054642eb2bf9d91bfd675982a3474e633ddf44a6bb5a9c0e50abd7",
-      "usr/share/mime/packages/io.github.fakelog.Bundle.xml": "b122d3702160af260931e0e8066bf0dcc8d7d2c1b223e411fc6105535aa2b538",
+      "Cargo.lock": "a90b077958cf300f38bce38d894a0c43ed52e429d2f0851e7f9bb62e79e84ab0",
       "LICENSE": "bcead5d94a2ec90efdbd4786bb96b252c886886ecc85a9a6eb29ceb899027100",
-      "Cargo.lock": "e07d48fc77c0b5c67f86d774fbafef4362c76da087f4445ef5fafaeece4101c5"
+      "usr/share/applications/io.github.fakelog.Bundle.Notifications.desktop": "f8d7f1b144054642eb2bf9d91bfd675982a3474e633ddf44a6bb5a9c0e50abd7",
+      "usr/share/applications/io.github.fakelog.Bundle.Portal.desktop": "782a1168bfab7e04ed9ed984ae647dc8bab3721beaeae17b970a37351d1a3c27",
+      "usr/share/dbus-1/services/io.github.fakelog.Bundle.Portal.service": "a8b7de3fc4f629c2b5b1380cf8e54374140a8a31418e8554b32c94a75ee4c73c",
+      "usr/share/mime/packages/io.github.fakelog.Bundle.xml": "b122d3702160af260931e0e8066bf0dcc8d7d2c1b223e411fc6105535aa2b538"
     },
     "notices": {
       "async-trait-0.1.92/LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
@@ -88,6 +84,20 @@
       "quote-1.0.47/LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
       "roxmltree-0.21.3/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
       "roxmltree-0.21.3/LICENSE-MIT": "fffe218c1e349e1d482a05677f2ce850502f88298174d77f6ac7c04821db7899",
+      "rust-1.100.1/COPYRIGHT-library.html": "626556344c12679d7cab2c1aa2ce80de01937b62c2c88c62f0650a469be18799",
+      "rust-1.100.1/COPYRIGHT.html": "d5a611d33c23248dec086ca86ce6123ecfc26b2b9666e34beaa4dda012d53e4b",
+      "rust-1.100.1/licenses/Apache-2.0.txt": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
+      "rust-1.100.1/licenses/BSD-2-Clause.txt": "f32fb3b417a194167cfad068223fc975ba96c5960513a10f66a3c28720aec1df",
+      "rust-1.100.1/licenses/CC-BY-SA-4.0.txt": "23ee78c8bae49cf08ea2f0c84945c66b987ebe4520881fb51b3dad4fb43d07c2",
+      "rust-1.100.1/licenses/GCC-exception-3.1.txt": "a3966c9410ef94a1efbfa9ec04e9c1994026a70623fbf0885ce36737bfba3b54",
+      "rust-1.100.1/licenses/GPL-2.0-only.txt": "54b212ba1f97f6948fa5486239ab505dd820b02e50cbfd296b4062c8609a70af",
+      "rust-1.100.1/licenses/GPL-3.0-or-later.txt": "05315fce6c35f79b8a35454828995fa26336f235895ac64557abc028f4ffcea2",
+      "rust-1.100.1/licenses/ISC.txt": "0ff61769b238634e042ab759dddfd104a8e69d091e3600ae3410e401a6164381",
+      "rust-1.100.1/licenses/LLVM-exception.txt": "e34c58338bd89d43e709e226610d8f32b3e3c47f4ad9a99a8dc1d4ac7842488e",
+      "rust-1.100.1/licenses/MIT.txt": "b85dcd3e453d05982552c52b5fc9e0bdd6d23c6f8e844b984a88af32570b0cc0",
+      "rust-1.100.1/licenses/NCSA.txt": "39cb0234065c92b9e6cee3830cbb52b1aa289aa8fe9ba2e66730fec5cf05c630",
+      "rust-1.100.1/licenses/OFL-1.1.txt": "8eea8287e5876b539670cadb82e99f9a7afddec6f6730811be1daf25d2e9bcfd",
+      "rust-1.100.1/licenses/Unicode-3.0.txt": "f5062c9a188d81dfe66b56db4182dcf9e4b17c0d9b0d311a8e20b3a1b075c443",
       "rustix-1.1.6/COPYRIGHT": "377c2e7c53250cc5905c0b0532d35973392af16ffb9596a41d99d202cf3617c9",
       "rustix-1.1.6/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
       "rustix-1.1.6/LICENSE-Apache-2.0_WITH_LLVM-exception": "268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5",
@@ -141,74 +151,64 @@
       "zbus_utils-6.2.0/LICENSE": "260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad",
       "zcheapstr-1.4.0/LICENSE": "59871bb1612f8a0569655c10b995636827eceab42c6578cebdc45ad2922e0142",
       "zmij-1.0.23/LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
-      "zruntime-0.2.5/LICENSE": "ec2e030f7cd75edbe3e981d10b458a100a90a6c6056334538ab933f8db71654e",
-      "rust-1.100.1/COPYRIGHT-library.html": "626556344c12679d7cab2c1aa2ce80de01937b62c2c88c62f0650a469be18799",
-      "rust-1.100.1/COPYRIGHT.html": "d5a611d33c23248dec086ca86ce6123ecfc26b2b9666e34beaa4dda012d53e4b",
-      "rust-1.100.1/licenses/Apache-2.0.txt": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
-      "rust-1.100.1/licenses/BSD-2-Clause.txt": "f32fb3b417a194167cfad068223fc975ba96c5960513a10f66a3c28720aec1df",
-      "rust-1.100.1/licenses/CC-BY-SA-4.0.txt": "23ee78c8bae49cf08ea2f0c84945c66b987ebe4520881fb51b3dad4fb43d07c2",
-      "rust-1.100.1/licenses/GCC-exception-3.1.txt": "a3966c9410ef94a1efbfa9ec04e9c1994026a70623fbf0885ce36737bfba3b54",
-      "rust-1.100.1/licenses/GPL-2.0-only.txt": "54b212ba1f97f6948fa5486239ab505dd820b02e50cbfd296b4062c8609a70af",
-      "rust-1.100.1/licenses/GPL-3.0-or-later.txt": "05315fce6c35f79b8a35454828995fa26336f235895ac64557abc028f4ffcea2",
-      "rust-1.100.1/licenses/ISC.txt": "0ff61769b238634e042ab759dddfd104a8e69d091e3600ae3410e401a6164381",
-      "rust-1.100.1/licenses/LLVM-exception.txt": "e34c58338bd89d43e709e226610d8f32b3e3c47f4ad9a99a8dc1d4ac7842488e",
-      "rust-1.100.1/licenses/MIT.txt": "b85dcd3e453d05982552c52b5fc9e0bdd6d23c6f8e844b984a88af32570b0cc0",
-      "rust-1.100.1/licenses/NCSA.txt": "39cb0234065c92b9e6cee3830cbb52b1aa289aa8fe9ba2e66730fec5cf05c630",
-      "rust-1.100.1/licenses/OFL-1.1.txt": "8eea8287e5876b539670cadb82e99f9a7afddec6f6730811be1daf25d2e9bcfd",
-      "rust-1.100.1/licenses/Unicode-3.0.txt": "f5062c9a188d81dfe66b56db4182dcf9e4b17c0d9b0d311a8e20b3a1b075c443"
+      "zruntime-0.2.5/LICENSE": "ec2e030f7cd75edbe3e981d10b458a100a90a6c6056334538ab933f8db71654e"
     },
-    "version": "0.4.1.r1.78d4c60a3f52-1",
-    "generation": 1
+    "rust": "1.100.1",
+    "source": "c7cf7925ea4265c10960d3e5f435ebbf56f591d5",
+    "source_tree": "3941e1f7c4d8b02175154128c11fbb3115cedd33",
+    "upstream_version": "0.4.1",
+    "generation": 2,
+    "version": "0.4.1.r2.c7cf7925ea42-1"
   },
   "lawn": {
     "lawn-compositor": {
       "artifact": "lawn-compositor-preview-x86_64",
       "build_head": "MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED",
       "compositor": {
-        "cargo_lock_sha256": "3ba9ec119f407e1ded03093441f0b7398a0edc22c56f53c322a39a0e249ff62d",
-        "cargo_manifest_sha256": "6cf09b224dd6f83d7e61e61bd09a1e6bf5d6e73d204b230adbf1819ca8ba6a9a",
-        "fixed_payload_sha256": "1329edbcb3344c636dc59576f42aa337ee1d09dfcf4b6081075ae3121247896c",
-        "install_manifest_sha256": "e30617f4a1ca77293fa7c4e15365f6acfdc6604bc646fb387dbe79c117ef3b53",
-        "layout_sha256": "39aeec1a3573f20d8a33b68e3d5c5198f291305a320850496dcb34ee20586294",
         "profile": "gles-only",
         "recipe_sha256": "26c31bb130b712a0a61ccd9a30cdae102ef0516f2473dccc76a57323b083eee0",
+        "cargo_lock_sha256": "3ba9ec119f407e1ded03093441f0b7398a0edc22c56f53c322a39a0e249ff62d",
+        "stage_script_sha256": "2141e121c5dc0ed9b646380f0b91943a0e1a57dbfe0cbc7c22f6261b8d7601f5",
+        "verify_stage_sha256": "8b77016c94508c6d69da93f30441e30f23312392a0a1eeff97022be59353ebef",
         "reference_assets_sha256": "21de324c5ce3677e1d7e0b62f427654d44f11acc89d855ec2a535b041f9df80e",
-        "renderer_profile_verifier_sha256": "10b5980d1653e68272d643d000046442b7f9225d5f2431c416a81904f10d2541",
+        "install_manifest_sha256": "e30617f4a1ca77293fa7c4e15365f6acfdc6604bc646fb387dbe79c117ef3b53",
+        "cargo_manifest_sha256": "6cf09b224dd6f83d7e61e61bd09a1e6bf5d6e73d204b230adbf1819ca8ba6a9a",
         "session_desktop_sha256": "13f8a0f5697d311ce793a9c0ebf7efbcf1e2b93d87942b032bab8f576dd24802",
         "session_desktop_validator_sha256": "7fa80eab020ea6976c9235cfaa4830b08782e350c9f13ee793659cfb7cf6f0e6",
-        "stage_script_sha256": "2141e121c5dc0ed9b646380f0b91943a0e1a57dbfe0cbc7c22f6261b8d7601f5",
-        "verify_stage_sha256": "8b77016c94508c6d69da93f30441e30f23312392a0a1eeff97022be59353ebef"
+        "renderer_profile_verifier_sha256": "10b5980d1653e68272d643d000046442b7f9225d5f2431c416a81904f10d2541",
+        "layout_sha256": "39aeec1a3573f20d8a33b68e3d5c5198f291305a320850496dcb34ee20586294",
+        "fixed_payload_sha256": "1329edbcb3344c636dc59576f42aa337ee1d09dfcf4b6081075ae3121247896c"
       },
       "integrated": true,
       "job": "build",
       "license_profile": "GPL-3.0-only",
-      "package_name": "compositor",
-      "source": "de1b65272e54f99093177abdbccae8564c201a4d",
+      "source": "65069fba3f2a5ca598907e5f2e2f937569cd332a",
       "source_checks": {
-        "policy": "build-only",
+        "source": "65069fba3f2a5ca598907e5f2e2f937569cd332a",
         "result": "not-run",
-        "source": "de1b65272e54f99093177abdbccae8564c201a4d"
+        "policy": "build-only"
       },
       "toolkit": "85f7dcd1fc710a57471da3f6140fc446ff237be4",
-      "version": "0.1.1.r29.de1b65272e54-1",
-      "workflow": ".github/workflows/build-packages.yml"
+      "version": "0.1.1.r30.65069fba3f2a-1",
+      "workflow": ".github/workflows/build-packages.yml",
+      "package_name": "compositor"
     },
     "lawn-settings": {
-      "version": "0.1.0.r15.da0b49c5b2bc-1",
-      "source": "da0b49c5b2bc2db9c00486652636f59f6065cd38",
+      "version": "0.1.0.r16.35a398bbac75-1",
+      "source": "35a398bbac759bc40223574dd97c56ea025fb42e",
       "toolkit": "c2bbd4e4a7da8d2155a5079f91cf69039bb40852",
-      "framework": "b048de24802c6ae0614f6a8aa2a3dff3f44eab6a",
+      "framework": "4d909532b0f0659eee7a5b59eaa9a830d9f90ea0",
       "workflow": ".github/workflows/build-packages.yml",
       "job": "build",
       "build_head": "MEDUSIUM_APPROVED_BUILD_HEAD_REQUIRED",
       "artifact": "lawn-settings-preview-x86_64",
       "source_checks": {
-        "source": "da0b49c5b2bc2db9c00486652636f59f6065cd38",
+        "source": "35a398bbac759bc40223574dd97c56ea025fb42e",
         "result": "not-run",
         "policy": "build-only"
       },
       "native": {
-        "cargo_lock_sha256": "747ae6986ed574b365064a5a6845947a0f60a49a024cebffab933c70a1b012a9",
+        "cargo_lock_sha256": "e23f8117fe673d1837d53f3364767850eb176ab9c29e91a003d0fe9db3342281",
         "desktop_sha256": "732b97a29c514d1676682be94109cae5f0f4700330ec8afbd552f7d1f75d3b4e",
         "notices": {
           "LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
@@ -256,7 +256,7 @@
     },
     "lawn-shell": {
       "source": "2d2f0e0f57f46d9b450c4603976ae76ae929863d",
-      "version": "0.1.0.r7.2d2f0e0f57f4-1",
+      "version": "0.1.0.r8.2d2f0e0f57f4-1",
       "toolkit": "c2bbd4e4a7da8d2155a5079f91cf69039bb40852",
       "source_checks": {
         "source": "2d2f0e0f57f46d9b450c4603976ae76ae929863d",
@@ -265,12 +265,12 @@
       },
       "license_profile": "GPL-3.0-only",
       "native": {
-        "cargo_lock_sha256": "f35d32f325e5dada3a9935d322086ec8d721b1e54489f4c935017e9f46b02613",
+        "cargo_lock_sha256": "7c26ffe4a89697dc94f69077c86bc0f8e3458cadb28c6458e36f67de3b0bfb96",
         "notices": {
-          "SOURCE-NOTICES.md": "a751cde91990b1f4007eb0f4eb80592571ba3fd439cb71efcd012deadb29c117",
+          "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
           "LICENSES/Medusa-MIT.txt": "ce60dfb19ff459b1ba074271397d9e33afd909414af613c755b54aec69d58ba2",
           "LICENSES/Cutefish-BSD-3-Clause.txt": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
-          "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+          "SOURCE-NOTICES.md": "a751cde91990b1f4007eb0f4eb80592571ba3fd439cb71efcd012deadb29c117",
           "lawn-toolkit/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
           "gpui-fast/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
           "gpui-fast-linux/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
