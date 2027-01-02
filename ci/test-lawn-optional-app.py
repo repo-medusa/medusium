@@ -181,6 +181,10 @@ class AppTests(unittest.TestCase):
         self.assertEqual(len(app.PANEL_OVERLAY_FILES), 21)
         self.check_scoped_overlay_profile(app.PANEL_TOOLKIT, app.PANEL_OVERLAY_FILES)
 
+    def test_dock_overlay_is_a_distinct_exact_profile(self):
+        self.assertEqual(len(app.DOCK_OVERLAY_FILES), 23)
+        self.check_scoped_overlay_profile(app.DOCK_TOOLKIT, app.DOCK_OVERLAY_FILES)
+
     def check_scoped_overlay_profile(self, k, files):
         self.assertEqual(len(app.HOST_OVERLAY_FILES), 9)
         self.assertEqual(len(app.SCANNER_OVERLAY_FILES), 4)
@@ -225,7 +229,7 @@ class AppTests(unittest.TestCase):
     def test_lockless_shell_planner_uses_resolver_bytes_and_versioned_files(self):
         name = 'lawn-shell'
         sync = batch.sync
-        for toolkit in (app.HOST_TOOLKIT, app.INHERITED_TOOLKIT, app.PASSIVE_TOOLKIT, app.GEOMETRY_TOOLKIT, app.READERS_TOOLKIT, app.FRAME_TOOLKIT, app.PANEL_TOOLKIT):
+        for toolkit in (app.HOST_TOOLKIT, app.INHERITED_TOOLKIT, app.PASSIVE_TOOLKIT, app.GEOMETRY_TOOLKIT, app.READERS_TOOLKIT, app.FRAME_TOOLKIT, app.PANEL_TOOLKIT, app.DOCK_TOOLKIT):
             canonical = lock(toolkit=toolkit, scanner=True)
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
