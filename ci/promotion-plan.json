@@ -154,11 +154,11 @@
       "zruntime-0.2.5/LICENSE": "ec2e030f7cd75edbe3e981d10b458a100a90a6c6056334538ab933f8db71654e"
     },
     "rust": "1.100.1",
-    "source": "2af57c6c798c3787753655e98a5cc0a94fe13c55",
-    "source_tree": "5c558eda4b9e6451c84a8690b377c5c5f53008a1",
+    "source": "8a5ca21781217a82e72e21a0cbf7ea3a203703fa",
+    "source_tree": "d2a70146b1dd63a749acf2d2ed118afac8671c0b",
     "upstream_version": "0.4.1",
-    "generation": 3,
-    "version": "0.4.1.r3.2af57c6c798c-1"
+    "generation": 4,
+    "version": "0.4.1.r4.8a5ca2178121-1"
   },
   "lawn": {
     "lawn-compositor": {
@@ -182,21 +182,21 @@
       "integrated": true,
       "job": "build",
       "license_profile": "GPL-3.0-only",
-      "source": "9ba6ede1c083cd5436bd8ecd64c727f97477fd70",
+      "source": "df4c8d3665adbd3fb56e797190224a20a4a3f06d",
       "source_checks": {
-        "source": "9ba6ede1c083cd5436bd8ecd64c727f97477fd70",
+        "source": "df4c8d3665adbd3fb56e797190224a20a4a3f06d",
         "result": "not-run",
         "policy": "build-only"
       },
       "toolkit": "85f7dcd1fc710a57471da3f6140fc446ff237be4",
-      "version": "0.1.1.r31.9ba6ede1c083-1",
+      "version": "0.1.1.r32.df4c8d3665ad-1",
       "workflow": ".github/workflows/build-packages.yml",
       "package_name": "compositor"
     },
     "lawn-settings": {
-      "version": "0.1.0.r17.27fa505867f7-1",
+      "version": "0.1.0.r18.27fa505867f7-1",
       "source": "27fa505867f784127d9fbc2113000740e985f2f2",
-      "toolkit": "1abd27291bf6d2fb57171cfcba38929f61df4fe0",
+      "toolkit": "0f4bebb4f217ffcb7661319ca66985cdb6caee86",
       "framework": "752dc5b2edc92795c8eed08f8f8b22012b563ecd",
       "workflow": ".github/workflows/build-packages.yml",
       "job": "build",
@@ -208,7 +208,7 @@
         "policy": "build-only"
       },
       "native": {
-        "cargo_lock_sha256": "e2970bdbedb2c52273a1f59f08fa99099444753e8d5253117e6c7ecaca151440",
+        "cargo_lock_sha256": "fe48ce8f3f06937deffde8cb752249f3d10bf8f123ef7b5f11e96c0451fe37ef",
         "desktop_sha256": "732b97a29c514d1676682be94109cae5f0f4700330ec8afbd552f7d1f75d3b4e",
         "notices": {
           "LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
@@ -227,8 +227,8 @@
     },
     "lawn-auth": {
       "source": "79d26fe461e04946f0091c1b463a7cfc5187d708",
-      "version": "0.1.0.r7.79d26fe461e0-1",
-      "toolkit": "1abd27291bf6d2fb57171cfcba38929f61df4fe0",
+      "version": "0.1.0.r8.79d26fe461e0-1",
+      "toolkit": "0f4bebb4f217ffcb7661319ca66985cdb6caee86",
       "source_checks": {
         "source": "79d26fe461e04946f0091c1b463a7cfc5187d708",
         "result": "not-run",
@@ -236,7 +236,7 @@
       },
       "license_profile": "GPL-3.0-only",
       "native": {
-        "cargo_lock_sha256": "0bfde1267c68c0301d33bc654b216df2117aea9db776f606b2a7685ffcb87eaf",
+        "cargo_lock_sha256": "a2532ea70c2c00bcd9431c927d9358a8b7a4245b487a29fe52e6eb444d1cc144",
         "notices": {
           "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
           "lawn-toolkit/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
@@ -255,22 +255,22 @@
       "integrated": true
     },
     "lawn-shell": {
-      "source": "a9cbe0018d06bb2192a7220206b934d0ae79e659",
-      "version": "0.1.0.r9.a9cbe0018d06-1",
-      "toolkit": "1abd27291bf6d2fb57171cfcba38929f61df4fe0",
+      "source": "aa3df7e5a7b4adcf30c34da16ecebf3b2ca39eba",
+      "version": "0.1.0.r10.aa3df7e5a7b4-1",
+      "toolkit": "0f4bebb4f217ffcb7661319ca66985cdb6caee86",
       "source_checks": {
-        "source": "a9cbe0018d06bb2192a7220206b934d0ae79e659",
+        "source": "aa3df7e5a7b4adcf30c34da16ecebf3b2ca39eba",
         "result": "not-run",
         "policy": "build-only"
       },
       "license_profile": "GPL-3.0-only",
       "native": {
-        "cargo_lock_sha256": "04e8ed99f1b617463f5527d21a82c941c730bb62b41fc672baa86f61de7d5229",
+        "cargo_lock_sha256": "f907ea9c5d8111aa1fea9539ff05d2e3e1cd3c0235a9fb4ee5cbd3d96c835e22",
         "notices": {
           "LICENSES/Cutefish-BSD-3-Clause.txt": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
-          "LICENSES/Medusa-MIT.txt": "ce60dfb19ff459b1ba074271397d9e33afd909414af613c755b54aec69d58ba2",
           "SOURCE-NOTICES.md": "0c6374652bfba62d4ee7b9655943458712f28baf774c6b7a7de4bd2b16642960",
           "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+          "LICENSES/Medusa-MIT.txt": "ce60dfb19ff459b1ba074271397d9e33afd909414af613c755b54aec69d58ba2",
           "lawn-toolkit/LICENSE": "1062ee6e15c8b21796e8e966d27579a017be4fd00c7c51c3f9dd1c1402af76ba",
           "gpui-fast/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
           "gpui-fast-linux/LICENSE": "5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4",
@@ -296,7 +296,7 @@
           "patches/gpui-fast-linux-0.1.24-geometry-observer.patch": "103ca3af591eb9d8bac83fd0a828d8561b8e867eda61cb7e713b0a0d8bb6781d",
           "patches/gpui-fast-linux-0.1.24-inherited-startup.patch": "c8b1915a1afcb5c90803f0f060f2b868e6495dec75026f734f6ce3cee8de8491",
           "patches/gpui-fast-linux-0.1.24-panel-metadata.patch": "66f2d270a94c7ddd21cf978459dccc27ee07c579798ce6a6490187cb407832b5",
-          "patches/gpui-fast-linux-0.1.24-panel-optional-readers.patch": "50b2543481790e73490066fc94f4ee2e5196c33563752f5c22afab913b4e1ba2",
+          "patches/gpui-fast-linux-0.1.24-panel-optional-readers.patch": "c578de06e12f76291e2ed5132ead90f641a068ccc5ab5eba76bd624c913af1fb",
           "patches/gpui-fast-linux-0.1.24-passive-role.patch": "d70f55a57429b7bca04b7dae1d775f6654bfa73ba6830f52a4c46d915202a044",
           "patches/gpui-fast-linux-0.1.24-presentation.patch": "fc6339d273d987c3ff5bef286d0ba460b72cd4160bcfd561207c9e88e79dcb73",
           "patches/gpui-fast-linux-0.1.24-route-observation.patch": "dca3b10dcc6a24c41c2a19a71e7408b99d5ce41cb2847a7df0b6f4935cf8f00d",
@@ -304,7 +304,7 @@
           "patches/gpui-fast-linux-0.1.24-shell-host-observation.patch": "56a50c230eeef0834e6e015557926f2fffe8adc3e547c6f8f18facb1cf0be7ff",
           "patches/gpui-fast-linux-0.1.24-window-init.patch": "b6091dc0995c9c2ac6897439fb10f4c28262a378edea386302e652f0e19dd127",
           "patches/gpui-fast-wgpu-0.1.24-presentation.patch": "811cb1d58255229e3c518ea770448df9f868c0432f5331ee189dbaeae375a4b9",
-          "scripts/prepare-gpui-presentation.py": "14432d8f03680cf7cf619b817428cc36b3e7e2204c95766c314c4630b128cc05"
+          "scripts/prepare-gpui-presentation.py": "cddcbb84e628db9c3eaca62a23832f48111d2541cf9d25a380bd05b8cfee9dfb"
         }
       },
       "lock_origin": "generated",
