@@ -34,7 +34,7 @@ SCANNER_OVERLAY_FILES = {
     'patches/gpui-fast-wgpu-0.1.24-presentation.patch': '811cb1d58255229e3c518ea770448df9f868c0432f5331ee189dbaeae375a4b9',
 }
 # The scoped-host helper reads eight patches, not every patch in the
-# Toolkit repository. Only this revision adds the versioned bitflags edge.
+# Toolkit repository. This profile adds the versioned bitflags edge.
 HOST_TOOLKIT = 'd4845fc6291b75ec559b09af65b584985f755397'
 HOST_OVERLAY_FILES = {
     **SCANNER_OVERLAY_FILES,
@@ -54,10 +54,30 @@ INHERITED_OVERLAY_FILES = {
     'patches/gpui-fast-0.1.24-inherited-startup.patch': '9a6f0da71010e7c57de7762a7116876addd32392c8b4b2cbc4b97e8bd3d79c7d',
     'patches/gpui-fast-linux-0.1.24-inherited-startup.patch': 'c8b1915a1afcb5c90803f0f060f2b868e6495dec75026f734f6ce3cee8de8491',
 }
+# Passive native roots add two reviewed source patches without changing the
+# already-qualified scanner/bitflags dependency delta.
+PASSIVE_TOOLKIT = 'c2fc4162ca56075efa8a9e961c812b46a729c7ab'
+PASSIVE_OVERLAY_FILES = {
+    **INHERITED_OVERLAY_FILES,
+    'scripts/prepare-gpui-presentation.py': '47399a31a8c4e90e1caa7a7680af3ed04b7b68ebc0e598654e4cf316371baf53',
+    'patches/gpui-fast-0.1.24-passive-role.patch': '8f568ff57f520beca4518c4633fd1cb6ae77744ce9b0aaa475abce18b1d8abf8',
+    'patches/gpui-fast-linux-0.1.24-passive-role.patch': 'd70f55a57429b7bca04b7dae1d775f6654bfa73ba6830f52a4c46d915202a044',
+}
+# The geometry observer uses the same existing registry nodes and edges.
+# Bind the complete overlay receipt only to the public no-legacy Toolkit.
+GEOMETRY_TOOLKIT = '96187ea3f15ae1e707f910dfcbea36735654a296'
+GEOMETRY_OVERLAY_FILES = {
+    **PASSIVE_OVERLAY_FILES,
+    'scripts/prepare-gpui-presentation.py': '79e75eee5036f76977b5eb2e7218d8fbb5667907028e4aa5d12865a161f3ac11',
+    'patches/gpui-fast-0.1.24-geometry-observer.patch': '08cc42e05eb3c54ac99ae1080bc0251ba62c41b40859711a434d56dcb4a91b47',
+    'patches/gpui-fast-linux-0.1.24-geometry-observer.patch': '103ca3af591eb9d8bac83fd0a828d8561b8e867eda61cb7e713b0a0d8bb6781d',
+}
 QUALIFIED_OVERLAYS = {
     SCANNER_TOOLKIT: SCANNER_OVERLAY_FILES,
     HOST_TOOLKIT: HOST_OVERLAY_FILES,
     INHERITED_TOOLKIT: INHERITED_OVERLAY_FILES,
+    PASSIVE_TOOLKIT: PASSIVE_OVERLAY_FILES,
+    GEOMETRY_TOOLKIT: GEOMETRY_OVERLAY_FILES,
 }
 BITFLAGS_VERSION = '2.13.4'
 BITFLAGS_SHA = 'c2d47281998f4d2ec3a63acf067df95af90e24463102b0e318f2bc3a979722cf'
@@ -122,7 +142,7 @@ def check_overlay_lock(canonical, overlay, toolkit, overlay_files=None):
     require(before.keys()==after.keys(), 'Native overlay changed package/version graph')
     changed={k for k in before if before[k]!=after[k]}
     require(changed=={(n,GPUI_VERSION) for n in OVERLAY}, 'Unexpected native overlay lock changes')
-    scanner_overlay = toolkit in (SCANNER_TOOLKIT, HOST_TOOLKIT, INHERITED_TOOLKIT)
+    scanner_overlay = toolkit in (SCANNER_TOOLKIT, HOST_TOOLKIT, INHERITED_TOOLKIT, PASSIVE_TOOLKIT, GEOMETRY_TOOLKIT)
     if scanner_overlay or overlay_files is not None:
         check_overlay_files(toolkit, overlay_files)
     edges = ['wayland-scanner'] if scanner_overlay else []
@@ -131,7 +151,7 @@ def check_overlay_lock(canonical, overlay, toolkit, overlay_files=None):
         require(len(scanner)==1 and scanner[0]['version']==SCANNER_VERSION
                 and scanner[0].get('source')==REGISTRY and scanner[0].get('checksum')==SCANNER_SHA,
                 'Wrong existing Wayland scanner registry identity')
-    if toolkit in (HOST_TOOLKIT, INHERITED_TOOLKIT):
+    if toolkit in (HOST_TOOLKIT, INHERITED_TOOLKIT, PASSIVE_TOOLKIT, GEOMETRY_TOOLKIT):
         # Cargo also resolves bitflags 1.x; the Wayland bindings need only
         # the existing 2.x registry node, not an unversioned name match.
         matches = [r for r in old_rows if r['name'] == 'bitflags' and r['version'].startswith('2.')]

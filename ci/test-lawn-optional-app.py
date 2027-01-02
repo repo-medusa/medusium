@@ -158,11 +158,21 @@ class AppTests(unittest.TestCase):
                                        after.replace(k.encode(),rev.encode()),rev,files)
 
     def test_inherited_overlay_is_a_distinct_exact_profile(self):
-        k = app.INHERITED_TOOLKIT
-        files = app.INHERITED_OVERLAY_FILES
-        self.assertEqual(len(files), 11)
+        self.assertEqual(len(app.INHERITED_OVERLAY_FILES), 11)
+        self.check_scoped_overlay_profile(app.INHERITED_TOOLKIT, app.INHERITED_OVERLAY_FILES)
+
+    def test_passive_overlay_is_a_distinct_exact_profile(self):
+        self.assertEqual(len(app.PASSIVE_OVERLAY_FILES), 13)
+        self.check_scoped_overlay_profile(app.PASSIVE_TOOLKIT, app.PASSIVE_OVERLAY_FILES)
+
+    def test_geometry_overlay_is_a_distinct_exact_profile(self):
+        self.assertEqual(len(app.GEOMETRY_OVERLAY_FILES), 15)
+        self.check_scoped_overlay_profile(app.GEOMETRY_TOOLKIT, app.GEOMETRY_OVERLAY_FILES)
+
+    def check_scoped_overlay_profile(self, k, files):
         self.assertEqual(len(app.HOST_OVERLAY_FILES), 9)
         self.assertEqual(len(app.SCANNER_OVERLAY_FILES), 4)
+        self.assertEqual(app.overlay_paths(k), frozenset(files))
         app.check_overlay_files(k, files)
         nodes = (f'[[package]]\nname="bitflags"\nversion="1.3.2"\n'
                  f'[[package]]\nname="bitflags"\nversion="{app.BITFLAGS_VERSION}"\n'
@@ -177,11 +187,11 @@ class AppTests(unittest.TestCase):
                           {**files,path:'f'*64}):
                 with self.subTest(path=path), self.assertRaises(RuntimeError):
                     app.check_overlay_lock(before,after,k,wrong)
-        for wrong in (None, app.HOST_OVERLAY_FILES, app.SCANNER_OVERLAY_FILES,
-                      {**files,'patches/unapproved.patch':'f'*64}):
+        other_profiles = {rev: profile for rev, profile in app.QUALIFIED_OVERLAYS.items() if rev != k}
+        for wrong in (None, *other_profiles.values(), {**files,'patches/unapproved.patch':'f'*64}):
             with self.assertRaises(RuntimeError):
                 app.check_overlay_lock(before,after,k,wrong)
-        for rev in (app.HOST_TOOLKIT, app.SCANNER_TOOLKIT, TOOLKIT):
+        for rev in (*other_profiles, TOOLKIT):
             with self.assertRaises(RuntimeError):
                 app.check_overlay_lock(before.replace(k.encode(),rev.encode()),
                                        after.replace(k.encode(),rev.encode()),rev,files)
@@ -203,7 +213,7 @@ class AppTests(unittest.TestCase):
     def test_lockless_shell_planner_uses_resolver_bytes_and_versioned_files(self):
         name = 'lawn-shell'
         sync = batch.sync
-        for toolkit in (app.HOST_TOOLKIT, app.INHERITED_TOOLKIT):
+        for toolkit in (app.HOST_TOOLKIT, app.INHERITED_TOOLKIT, app.PASSIVE_TOOLKIT, app.GEOMETRY_TOOLKIT):
             canonical = lock(toolkit=toolkit, scanner=True)
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
